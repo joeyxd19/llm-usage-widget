@@ -22,13 +22,14 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox,
 from core.config import (APP_NAME, APP_VERSION, SCALE_SHORT, SCALE_STEPS,
                          _to_bool, _to_int, config_path, data_dir)
 
-from .theme import (C_ACCENT_D, C_ACCENT_V, C_ACCENT_Z, C_GREEN, C_RED,
-                    C_YELLOW, THEME_LABELS, norm_theme_mode)
+from .theme import (C_ACCENT_D, C_ACCENT_Q, C_ACCENT_V, C_ACCENT_Z, C_GREEN,
+                    C_RED, C_YELLOW, THEME_LABELS, norm_theme_mode)
 
 # 五个功能页（顺序即导航顺序）：key -> (标题, 副标题, 主题色点)
 SET_PAGES = [
     ("providers",  "供应商与账号",
-     "填写智谱 / 火山 / DeepSeek 的访问密钥，不用的供应商直接关闭", C_ACCENT_Z),
+     "填写智谱 / 火山 / DeepSeek / 千问的访问密钥，不用的供应商直接关闭",
+     C_ACCENT_Z),
     ("refresh",    "刷新与预测",
      "数据拉取节奏、烧速预测与网络请求", "#45c1a5"),
     ("appearance", "外观与主题",
@@ -377,6 +378,10 @@ class SettingsDialog(QDialog):
         self.d_en = bool(dcfg.get("enabled", False))
         self.d_key0 = str(dcfg.get("api_key", ""))
         self.d_exp0 = _to_bool(dcfg.get("experimental_usage", False), False)
+        qcfg = cfg.get("qwen", {})
+        self.q_en = bool(qcfg.get("enabled", False))
+        self.q_ak0 = str(qcfg.get("access_key_id", ""))
+        self.q_sk0 = str(qcfg.get("access_key_secret", ""))
         self.theme0 = norm_theme_mode(cfg.get("theme", "system"))
         try:
             scale_now = float(cfg.get("ui_scale", 1.0))
@@ -822,6 +827,20 @@ class SettingsDialog(QDialog):
         right.addWidget(self.d_exp_sw)
         right.addStretch(1)
 
+        self.q_en_sw = Switch(s)
+        self.q_en_sw.setChecked(self.q_en)
+        card = self._card(
+            lay, "千问 Token Plan（阿里云百炼）", C_ACCENT_Q,
+            switch=self.q_en_sw,
+            desc="查询 Token Plan 席位与剩余 Credits；需阿里云 AccessKey "
+                 "签名，默认关闭")
+        self.q_ak_edit = self._field(
+            card, "AccessKey ID", self.q_ak0,
+            hint="RAM 控制台 → 访问密钥；需具备 Token Plan 查询权限")
+        self.q_sk_edit = self._field(
+            card, "AccessKey Secret", self.q_sk0, secret=True,
+            hint="账号级 AccessKey Secret，不是百炼的模型 API Key")
+
         note = QLabel("密钥只保存在本机 config.json（Windows 下经 DPAPI 加密），"
                       "不经过任何第三方服务器；"
                       "不需要的供应商可在卡片右上角关闭，悬浮窗即隐藏该卡片。",
@@ -1030,7 +1049,8 @@ class SettingsDialog(QDialog):
                         "解密，已置空，请到「供应商与账号」页重新填写。"
                         % "、".join({"zhipu": "智谱",
                                      "volcano": "火山引擎",
-                                     "deepseek": "DeepSeek"}.get(s, s)
+                                     "deepseek": "DeepSeek",
+                                     "qwen": "千问 Token Plan"}.get(s, s)
                                     for s, _k in stale))
             QMessageBox.information(self, "导入配置", msg)
             self._close()
@@ -1105,6 +1125,20 @@ class SettingsDialog(QDialog):
                     QMessageBox.Yes | QMessageBox.No)
                 if ret != QMessageBox.Yes:
                     return
+        # ---- 千问 Token Plan：启用了但 AccessKey 不完整时提醒（仍允许保存）----
+        q_ak = self.q_ak_edit.text().strip()
+        q_sk = self.q_sk_edit.text().strip()
+        if self.q_en_sw.isChecked() and (
+                not q_ak or "这里填" in q_ak
+                or not q_sk or "这里填" in q_sk):
+            from PySide6.QtWidgets import QMessageBox
+            ret = QMessageBox.question(
+                self, "千问 Token Plan 未配置",
+                "已启用千问 Token Plan 但 AccessKey ID / Secret 未填写完整，"
+                "保存后该卡片会一直提示「未配置 AccessKey」。\n\n仍要保存吗？",
+                QMessageBox.Yes | QMessageBox.No)
+            if ret != QMessageBox.Yes:
+                return
         patch = {
             "zhipu": {
                 "enabled": bool(self.z_en_sw.isChecked()),
@@ -1124,6 +1158,11 @@ class SettingsDialog(QDialog):
                 "enabled": bool(self.d_en_sw.isChecked()),
                 "api_key": d_key,
                 "experimental_usage": bool(self.d_exp_sw.isChecked()),
+            },
+            "qwen": {
+                "enabled": bool(self.q_en_sw.isChecked()),
+                "access_key_id": q_ak,
+                "access_key_secret": q_sk,
             },
             "theme": theme,
             "settings_topmost": bool(self.s_top_switch.isChecked()),

@@ -15,7 +15,7 @@ import sys
 from .secure_store import decrypt_secret, encrypt_secret, is_encrypted
 
 APP_NAME = "额度悬浮窗"
-APP_VERSION = "3.3.7"
+APP_VERSION = "3.4.0"
 CONFIG_NAME = "config.json"
 HISTORY_NAME = "history.jsonl"   # 本地用量历史（每次刷新一条快照，烧速预测用）
 HISTORY_KEEP_DAYS = 14           # 历史保留天数
@@ -40,6 +40,11 @@ DEFAULT_CONFIG = {
         "api_key": "在这里填你的DeepSeekAPI_Key",
         "show_spent": True,       # 详情面板显示推算消耗（官方无用量接口）
         "experimental_usage": False,  # 实验：未文档化用量接口，可能随时变更
+    },
+    "qwen": {
+        "enabled": False,         # 默认关闭：需要 Token Plan 用户手动启用
+        "access_key_id": "在这里填阿里云AccessKeyID",
+        "access_key_secret": "在这里填阿里云AccessKeySecret",
     },
     "refresh_minutes": 5,
     "opacity": 0.96,
@@ -151,7 +156,7 @@ deep_merge = _deep_merge
 
 # 需要加密落盘的密钥字段 (section, key)：加载时解密、保存时加密（v3.2.0 起）
 SECRET_FIELDS = (("zhipu", "api_key"), ("volcano", "secret_access_key"),
-                 ("deepseek", "api_key"))
+                 ("deepseek", "api_key"), ("qwen", "access_key_secret"))
 
 
 def _decode_secrets(cfg):
@@ -200,7 +205,7 @@ def load_config():
     """默认配置 + 磁盘用户配置，返回运行用完整配置。"""
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))  # deep copy
     user = _load_file_config()
-    for section in ("zhipu", "volcano", "deepseek"):
+    for section in ("zhipu", "volcano", "deepseek", "qwen"):
         if isinstance(user.get(section), dict):
             cfg[section].update(user[section])
     for key in ("refresh_minutes", "opacity", "ui_scale", "warn_percent",

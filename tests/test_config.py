@@ -172,8 +172,15 @@ def test_save_config_patch_placeholder_stays_plain(monkeypatch, tmp_path):
     assert on_disk["zhipu"]["api_key"] == "在这里填你的智谱API_Key"
 
 
+def test_qwen_default_off_and_secret_registered():
+    """新增供应商必须默认关闭，且 Secret 纳入 DPAPI 加密字段。"""
+    assert cc.DEFAULT_CONFIG["qwen"]["enabled"] is False
+    assert ("qwen", "access_key_secret") in cc.SECRET_FIELDS
+
+
 def test_version_pin():
-    assert cc.APP_VERSION == "3.3.7"
+    assert cc.APP_VERSION == "3.4.0"
     assert cc.SECRET_FIELDS == (("zhipu", "api_key"),
                                 ("volcano", "secret_access_key"),
-                                ("deepseek", "api_key"))
+                                ("deepseek", "api_key"),
+                                ("qwen", "access_key_secret"))

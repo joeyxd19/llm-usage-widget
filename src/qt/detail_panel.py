@@ -12,8 +12,9 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from core.burn_predict import fmt_reset_info, predict_text
 from core.config import _to_bool, _to_int
 from core.providers_deepseek import balance_spent, fmt_balance_text
+from core.providers_qwen import credits_text
 
-from .theme import C_ACCENT_D, C_ACCENT_V, C_ACCENT_Z
+from .theme import C_ACCENT_D, C_ACCENT_Q, C_ACCENT_V, C_ACCENT_Z
 
 
 # --------------------------------------------------------------------------
@@ -117,6 +118,8 @@ def tag_bg(t, accent):
         return t["tag_v"]
     if accent == C_ACCENT_D:
         return t["tag_d"]
+    if accent == C_ACCENT_Q:
+        return t["tag_q"]
     return t["track"]
 
 
@@ -139,6 +142,7 @@ def layout_blocks(data, errors, cfg, hist, k):
     z_on = cfg.get("zhipu", {}).get("enabled", True)
     v_on = cfg.get("volcano", {}).get("enabled", True)
     d_on = cfg.get("deepseek", {}).get("enabled", False)
+    q_on = cfg.get("qwen", {}).get("enabled", False)
 
     def prov(name, accent, level):
         blocks.append({"t": "prov", "name": name, "accent": accent,
@@ -273,7 +277,23 @@ def layout_blocks(data, errors, cfg, hist, k):
                            "text": "⚠ " + (errors.get("deepseek")
                                             or "暂无数据，右键 → 立即刷新")})
 
-    if not z_on and not v_on and not d_on:
+    if q_on:
+        qd = data.get("qwen") or {}
+        prov("千问 Token Plan", C_ACCENT_Q, "")
+        if qd.get("ok"):
+            stale = bool(qd.get("stale"))
+            for plan in qd.get("plans") or []:
+                blocks.append({
+                    "t": "win", "label": plan.get("label") or "Token Plan",
+                    "pct": plan.get("pct"), "reset": plan.get("reset"),
+                    "used": credits_text(plan, stale),
+                    "h": win_h})
+        else:
+            blocks.append({"t": "err", "h": line_h + int(4 * k),
+                           "text": "⚠ " + (errors.get("qwen")
+                                            or "暂无数据，右键 → 立即刷新")})
+
+    if not z_on and not v_on and not d_on and not q_on:
         blocks.append({"t": "err", "h": line_h + int(6 * k),
                        "text": "所有供应商均已停用（右键 → 设置）"})
 

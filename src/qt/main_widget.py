@@ -132,7 +132,8 @@ def default_visible_pos(k=1.0):
 class _RefreshBridge(QObject):
     """工作线程 → 主线程的结果桥（跨线程信号自动排队）。"""
 
-    done = Signal(object, object, object, object)   # zhipu, volcano, deepseek, 配置快照
+    # zhipu, volcano, deepseek, qwen, 配置快照
+    done = Signal(object, object, object, object, object)
 
 
 class UsageWidget(QWidget):
@@ -143,8 +144,9 @@ class UsageWidget(QWidget):
         # 窗口就绪后 toast 告知用户（配置里的新位置已由 app.py 落盘）
         self._pos_reset = bool(pos_reset)
         self.cfg = load_config()
-        self.data = {"zhipu": None, "volcano": None, "deepseek": None}
-        self.errors = {"zhipu": "", "volcano": "", "deepseek": ""}
+        self.data = {"zhipu": None, "volcano": None, "deepseek": None,
+                     "qwen": None}
+        self.errors = {"zhipu": "", "volcano": "", "deepseek": "", "qwen": ""}
         self.last_ok_time = None
         self._fail_streak = FailStreak()   # 连续失败计数（第 3 轮提醒一次）
         self.updating = False
@@ -1277,9 +1279,11 @@ class UsageWidget(QWidget):
         z = self.cfg.get("zhipu", {})
         v = self.cfg.get("volcano", {})
         d = self.cfg.get("deepseek", {})
+        q = self.cfg.get("qwen", {})
         return (is_placeholder(z.get("api_key"))
                 and is_placeholder(v.get("access_key_id"))
-                and is_placeholder(d.get("api_key")))
+                and is_placeholder(d.get("api_key"))
+                and is_placeholder(q.get("access_key_id")))
 
     def open_settings(self):
         from .settings_dialog import SettingsDialog
@@ -1502,6 +1506,7 @@ class UsageWidget(QWidget):
         zcfg = dict(snap.get("zhipu", {}) or {})
         vcfg = dict(snap.get("volcano", {}) or {})
         dcfg = dict(snap.get("deepseek", {}) or {})
+        qcfg = dict(snap.get("qwen", {}) or {})
 
         def _safe(fn, arg):
             def run():
@@ -1518,6 +1523,8 @@ class UsageWidget(QWidget):
             tasks["volcano"] = _safe(_fetch_volcano, vcfg)
         if dcfg.get("enabled", False):
             tasks["deepseek"] = _safe(_fetch_deepseek, dcfg)
+        if qcfg.get("enabled", False):
+            tasks["qwen"] = _safe(_fetch_qwen, qcfg)
         out = {}
         if tasks:
             # 各供应商并行请求，刷新等待时间减半
@@ -1526,9 +1533,9 @@ class UsageWidget(QWidget):
                 for name, fut in futs.items():
                     out[name] = fut.result()
         self._bridge.done.emit(out.get("zhipu"), out.get("volcano"),
-                               out.get("deepseek"), snap)
+                               out.get("deepseek"), out.get("qwen"), snap)
 
-    def _apply_refresh(self, zr, vr, dr, snap=None):
+    def _apply_refresh(self, zr, vr, dr, qr, snap=None):
         # 无论本轮处理是否异常，finally 里都要排下一轮刷新，
         # 否则任何一次绘制/通知抛异常都会让自动刷新链永久断裂
         try:
@@ -1558,6 +1565,13 @@ class UsageWidget(QWidget):
                     # 本轮失败时保留上轮余额（避免闪空），但必须标记非实时，
                     # 否则界面上的旧数字与官网对不上且看不出是缓存值
                     self.data["deepseek"]["stale"] = True
+            if qr is not None:
+                self.errors["qwen"] = "" if qr.get("ok") else qr.get("error", "失败")
+                if qr.get("ok"):
+                    self.data["qwen"] = qr
+                    any_ok = True
+                elif isinstance(self.data.get("qwen"), dict):
+                    self.data["qwen"]["stale"] = True
             if any_ok:
                 self._fail_streak.record(True)   # 成功即重置连续失败计数
                 self.last_ok_time = now
@@ -1567,13 +1581,14 @@ class UsageWidget(QWidget):
             else:
                 err = (self.errors.get("zhipu")
                        or self.errors.get("volcano")
-                       or self.errors.get("deepseek") or "失败")
+                       or self.errors.get("deepseek")
+                       or self.errors.get("qwen") or "失败")
                 # 失败可见化：旧值已非实时，在错误行拼上距上次成功的时长；
                 # 连续第 3 轮失败 toast 提醒一次（成功后计数清零，不会刷屏）
                 stale = stale_suffix(self.last_ok_time, now)
                 if stale:
                     for name, r in (("zhipu", zr), ("volcano", vr),
-                                    ("deepseek", dr)):
+                                    ("deepseek", dr), ("qwen", qr)):
                         if r is not None and not r.get("ok") \
                                 and self.errors.get(name):
                             self.errors[name] += stale
@@ -1672,5 +1687,6 @@ class UsageWidget(QWidget):
 # 延迟导入供应商函数，便于单独替换/测试
 from core.providers_deepseek import fetch_deepseek as _fetch_deepseek  # noqa: E402
 from core.providers_deepseek import key_fingerprint  # noqa: E402
+from core.providers_qwen import fetch_token_plan as _fetch_qwen  # noqa: E402
 from core.providers_volcano import fetch_volcano as _fetch_volcano  # noqa: E402
 from core.providers_zhipu import fetch_zhipu as _fetch_zhipu  # noqa: E402

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from core.config import APP_NAME
 from core.providers_deepseek import fmt_balance_text
+from core.providers_qwen import credits_text as qwen_credits_text
 
 from . import detail_panel as dp
 from .theme import THEME_LABELS, norm_theme_mode
@@ -193,6 +194,14 @@ class TrayIcon(QSystemTrayIcon):
                 tip += "\nDeepSeek 账户暂不可用（可能欠费或未充值）"
         elif w.errors.get("deepseek"):
             tip += "\nDeepSeek：" + w.errors["deepseek"][:30]
+        qd = w.data.get("qwen")
+        if qd and qd.get("ok"):
+            for p in (qd.get("plans") or []):
+                tip += "\n千问 %s %s" % (
+                    p.get("label") or "Token Plan",
+                    qwen_credits_text(p, bool(qd.get("stale"))))
+        elif w.errors.get("qwen"):
+            tip += "\n千问：" + w.errors["qwen"][:30]
         if w.last_ok_time:
             tip += "\n更新于 " + w.last_ok_time.strftime("%H:%M:%S")
         self.setToolTip(tip)
