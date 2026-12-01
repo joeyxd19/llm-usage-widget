@@ -408,20 +408,20 @@ def fetch_token_plan(qcfg, now=None):
 
 
 def fmt_pct(pct):
-    """百分比文案：0.41% / 12.5% / 100%（最多两位小数，去尾零）。
+    """百分比文案：0.4% / 12.5% / 100%（一位小数，去尾零）。
 
-    大于 0 但不足 0.01% 时显示「<0.01%」，避免真实用量被四舍五入成 0%。"""
+    大于 0 但不足 0.1% 时显示「<0.1%」，避免真实用量被四舍五入成 0.0%。"""
     if pct is None:
         return "—"
     value = float(pct)
-    if 0 < value < 0.01:
-        return "<0.01%"
-    txt = ("%.2f" % value).rstrip("0").rstrip(".")
+    if 0 < value < 0.1:
+        return "<0.1%"
+    txt = ("%.1f" % value).rstrip("0").rstrip(".")
     return txt + "%"
 
 
 def plan_text(plan, stale=False):
-    """本月额度的一行说明：本月已用 0.41%，12 月 31 日重置（· 非实时）。
+    """本月额度的一行说明：本月已用 0.4%，12 月 31 日重置（· 非实时）。
 
     只显示百分比与重置日期，不显示 credits 绝对值（用户明确不需要）。"""
     txt = "本月已用 %s" % fmt_pct(plan.get("pct"))

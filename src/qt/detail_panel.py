@@ -292,7 +292,7 @@ def layout_blocks(data, errors, cfg, hist, k):
                 # 只展示本月已用百分比与重置日期；重置已写进 used 文案，
                 # 这里不再传 reset，避免面板重复拼接倒计时与绝对时间。
                 # 进度条与另外三家共用 win 块：同高度/圆角/底槽，填充用
-                # 千问品牌橙；用量极小时右侧仍显示两位小数，避免看着像 0%。
+                # 千问品牌橙；用量极小时右侧保留一位小数，避免看着像 0%。
                 blocks.append({
                     "t": "win", "label": plan.get("label") or "本月额度",
                     "pct": plan.get("pct"), "reset": None,

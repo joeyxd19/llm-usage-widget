@@ -297,7 +297,7 @@ class TestPlanText(unittest.TestCase):
         ts = 1798646400000
         self.assertEqual(
             qw.plan_text({"pct": 0.4087, "reset": ts}),
-            "本月已用 0.41%，" + self._reset_text(ts))
+            "本月已用 0.4%，" + self._reset_text(ts))
 
     def test_stale_suffix(self):
         txt = qw.plan_text({"pct": 12.5, "reset": None}, stale=True)
@@ -309,9 +309,9 @@ class TestPlanText(unittest.TestCase):
 
     def test_percent_formatting(self):
         self.assertEqual(qw.fmt_pct(100.0), "100%")
-        self.assertEqual(qw.fmt_pct(0.4087), "0.41%")
+        self.assertEqual(qw.fmt_pct(0.4087), "0.4%")
         self.assertEqual(qw.fmt_pct(12.50), "12.5%")
-        self.assertEqual(qw.fmt_pct(0.004), "<0.01%")
+        self.assertEqual(qw.fmt_pct(0.004), "<0.1%")
 
 
 if __name__ == "__main__":
