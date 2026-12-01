@@ -33,6 +33,21 @@ def _ratio_pct(used, quota):
     return used * 100.0 / quota
 
 
+def slot_layout(count, slots=2, layout="center"):
+    """固定槽位里怎么摆：返回 [(起始槽偏移, 占几个槽), ...]。
+
+    - center（默认）：单指标居中占一条，不补空槽；两条正常并排
+    - fill：始终画满 slots 条，缺的补空底槽（旧版样式）
+    - merge：单指标时合并成一条加粗条，占满整个厚度
+    读取失败（count=0）在 center/merge 下也画满空槽，位置不跳动。"""
+    count = max(0, min(int(count), slots))
+    if layout == "merge" and count == 1:
+        return [(0.0, slots)]
+    if layout == "fill" or count == 0:
+        return [(float(i), 1) for i in range(slots)]
+    return [((slots - count) / 2.0 + i, 1) for i in range(count)]
+
+
 def handle_groups(data, cfg):
     """返回 [(provider_key, [(标签, 已用百分比), ...]), ...]，只含已启用。
 

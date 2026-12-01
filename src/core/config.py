@@ -15,7 +15,7 @@ import sys
 from .secure_store import decrypt_secret, encrypt_secret, is_encrypted
 
 APP_NAME = "额度悬浮窗"
-APP_VERSION = "3.4.5"
+APP_VERSION = "3.4.6"
 CONFIG_NAME = "config.json"
 HISTORY_NAME = "history.jsonl"   # 本地用量历史（每次刷新一条快照，烧速预测用）
 HISTORY_KEEP_DAYS = 14           # 历史保留天数
@@ -65,7 +65,11 @@ DEFAULT_CONFIG = {
     "dock_len": 150,           # 贴边长条默认长度（px，40~240）
     "dock_hint_shown": False,  # 首次贴边收起的「把手在哪」提示已展示过
     "settings_topmost": False,  # 设置窗口置顶（默认关：普通窗口层级，可被其它窗口遮挡）
+    # 收起把手排布：center 单指标居中 | fill 补满空槽 | merge 合并加粗
+    "handle_layout": "center",
 }
+
+HANDLE_LAYOUTS = ("center", "fill", "merge")
 
 # 供应商键（详情面板顺序、启用状态等都以此为准）
 PROVIDERS = ("zhipu", "volcano", "deepseek", "qwen")
@@ -228,6 +232,7 @@ def load_config():
                 "dock_len", "dock_hint_shown", "settings_topmost"):
         if key in user:
             cfg[key] = user[key]
+    cfg["handle_layout"] = norm_handle_layout(user.get("handle_layout"))
     # 面板顺序容错：老配置没有该键 → 默认顺序；脏值/缺项就地补齐，
     # 未启用的供应商也保留槽位（重新启用时回到原位置，而不是跳到末尾）
     cfg["provider_order"] = norm_provider_order(user.get("provider_order"))
@@ -252,6 +257,12 @@ def norm_bar_colors(value):
     src = value if isinstance(value, dict) else {}
     return {key: _norm_hex_color(src.get(key), DEFAULT_BAR_COLORS[key])
             for key in PROVIDERS}
+
+
+def norm_handle_layout(value):
+    """收起把手排布：未知/脏值退回 center（默认居中单条）。"""
+    text = str(value or "").strip().lower()
+    return text if text in HANDLE_LAYOUTS else "center"
 
 
 def zhipu_panel_show(cfg):

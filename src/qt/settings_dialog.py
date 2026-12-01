@@ -22,7 +22,8 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox,
 from core.colors import text_on
 from core.config import (APP_NAME, APP_VERSION, DEFAULT_BAR_COLORS,
                          SCALE_SHORT, SCALE_STEPS, _to_bool, _to_int,
-                         config_path, data_dir, norm_bar_colors)
+                         config_path, data_dir, norm_bar_colors,
+                         norm_handle_layout)
 
 from .theme import (C_ACCENT_D, C_ACCENT_Q, C_ACCENT_V, C_ACCENT_Z, C_GREEN,
                     C_RED, C_YELLOW, THEME_LABELS, norm_theme_mode)
@@ -400,6 +401,7 @@ class SettingsDialog(QDialog):
         self.opacity0 = min(100, max(60, opacity))
         self.edge0 = bool(cfg.get("edge_dock", False))
         self.edge_glow0 = _to_bool(cfg.get("edge_glow", True), True)
+        self.handle_layout0 = norm_handle_layout(cfg.get("handle_layout"))
         self.dock_len0 = _to_int(cfg.get("dock_len", 150), 150, 40, 240)
         self.refresh0 = _to_int(cfg.get("refresh_minutes", 5), 5, 1, 120)
         self.warn0 = _to_int(cfg.get("warn_percent", 80), 80, 10, 98)
@@ -975,6 +977,15 @@ class SettingsDialog(QDialog):
         self.dock_len_spin = self._stepper(40, 240, 10, "px", self.dock_len0)
         right.addWidget(self.dock_len_spin)
         right.addStretch(1)
+        right = self._row(
+            card, "把手排布",
+            "千问只有月度一条：居中单条最干净；补满空槽保留两条灰底；"
+            "合并加粗把两条并成一条")
+        self._hl_wrap, self._hl_group = self._pill_select(
+            (("居中单条", "center"), ("补满空槽", "fill"),
+             ("合并加粗", "merge")), self.handle_layout0)
+        right.addWidget(self._hl_wrap)
+        right.addStretch(1)
 
         card = self._card(lay, "设置窗口", "#a88fff")
         right = self._row(card, "设置窗口置顶",
@@ -1225,6 +1236,8 @@ class SettingsDialog(QDialog):
             "settings_topmost": bool(self.s_top_switch.isChecked()),
             "edge_dock": bool(self.edge_switch.isChecked()),
             "edge_glow": bool(self.edge_glow_switch.isChecked()),
+            "handle_layout": norm_handle_layout(
+                self._pill_value(self._hl_group)),
             "dock_len": int(self.dock_len_spin.value()),
             "ui_scale": scale,
             "opacity": min(1.0, max(0.6, int(self.opacity_spin.value()) / 100.0)),

@@ -12,8 +12,9 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from core.burn_predict import fmt_reset_info, predict_text
 from core.colors import ensure_contrast
 from core.config import (DEFAULT_BAR_COLORS, _to_bool, _to_int,
-                         norm_provider_order, zhipu_panel_show)
-from core.panel_groups import handle_groups
+                         norm_handle_layout, norm_provider_order,
+                         zhipu_panel_show)
+from core.panel_groups import handle_groups, slot_layout
 from core.panel_order import drop_line_y
 from core.providers_deepseek import balance_spent, fmt_balance_text
 from core.providers_qwen import fmt_pct, plan_text
@@ -578,7 +579,8 @@ def paint_handle(p, win_w, win_h, side, thick, margin, k, t, cfg, data,
         n = len(groups)
         bar_len = max(2, int(3.5 * k))     # 微型进度条厚度轴宽
         bar_gap = max(1, int(2 * k))       # 同组两条进度条的间距
-        slots_n = 2                        # 每家画两条（5 小时 / 本周）
+        slots_n = 2                        # 每家最多两条（5 小时 / 本周）
+        layout = norm_handle_layout(cfg.get("handle_layout"))
         if vertical:
             pad, gap = int(5 * k), int(6 * k)
             seg = (axis_len - 2 * pad - gap * (n - 1)) / float(n)
@@ -587,11 +589,13 @@ def paint_handle(p, win_w, win_h, side, thick, margin, k, t, cfg, data,
             for gi, (_nm, _acc, bars) in enumerate(groups):
                 y0g = axis0 + pad + gi * (seg + gap)
                 items = list(bars[:slots_n])
-                items += [None] * (slots_n - len(items))
-                for bi, item in enumerate(items):
-                    xx = bx + bi * (bar_len + bar_gap)
+                for si, (off, span) in enumerate(
+                        slot_layout(len(items), slots_n, layout)):
+                    item = items[si] if si < len(items) else None
+                    size = span * bar_len + (span - 1) * bar_gap
+                    xx = bx + off * (bar_len + bar_gap)
                     p.setBrush(_qcolor(t["track"]))
-                    p.drawRect(QRectF(xx, y0g, bar_len, seg))
+                    p.drawRect(QRectF(xx, y0g, size, seg))
                     if item and item[1] is not None:
                         try:
                             pct = max(0.0, min(100.0, float(item[1])))
@@ -600,7 +604,7 @@ def paint_handle(p, win_w, win_h, side, thick, margin, k, t, cfg, data,
                         ph = seg * pct / 100.0
                         if ph >= 1:
                             p.setBrush(_qcolor(color_for(t, cfg, pct)))
-                            p.drawRect(QRectF(xx, y0g + seg - ph, bar_len, ph))
+                            p.drawRect(QRectF(xx, y0g + seg - ph, size, ph))
         else:
             pad, gap = int(6 * k), int(6 * k)
             seg = (axis_len - 2 * pad - gap * (n - 1)) / float(n)
@@ -609,11 +613,13 @@ def paint_handle(p, win_w, win_h, side, thick, margin, k, t, cfg, data,
             for gi, (_nm, _acc, bars) in enumerate(groups):
                 x0g = axis0 + pad + gi * (seg + gap)
                 items = list(bars[:slots_n])
-                items += [None] * (slots_n - len(items))
-                for bi, item in enumerate(items):
-                    yy = by + bi * (bar_len + bar_gap)
+                for si, (off, span) in enumerate(
+                        slot_layout(len(items), slots_n, layout)):
+                    item = items[si] if si < len(items) else None
+                    size = span * bar_len + (span - 1) * bar_gap
+                    yy = by + off * (bar_len + bar_gap)
                     p.setBrush(_qcolor(t["track"]))
-                    p.drawRect(QRectF(x0g, yy, seg, bar_len))
+                    p.drawRect(QRectF(x0g, yy, seg, size))
                     if item and item[1] is not None:
                         try:
                             pct = max(0.0, min(100.0, float(item[1])))
@@ -622,5 +628,5 @@ def paint_handle(p, win_w, win_h, side, thick, margin, k, t, cfg, data,
                         pw = seg * pct / 100.0
                         if pw >= 1:
                             p.setBrush(_qcolor(color_for(t, cfg, pct)))
-                            p.drawRect(QRectF(x0g, yy, pw, bar_len))
+                            p.drawRect(QRectF(x0g, yy, pw, size))
     p.restore()

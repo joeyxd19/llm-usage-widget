@@ -1,7 +1,22 @@
 # -*- coding: utf-8 -*-
 """core/panel_groups.py：贴边收起把手的数据聚合（纯逻辑、无需 Qt）。"""
 
-from core.panel_groups import handle_groups
+from core.panel_groups import handle_groups, slot_layout
+
+
+def test_single_metric_is_centered_without_empty_slot():
+    """center（默认）：千问只有月度一条，居中占 0.5 槽，不补空槽。"""
+    assert slot_layout(1) == [(0.5, 1)]
+    assert slot_layout(2) == [(0.0, 1), (1.0, 1)]
+    assert slot_layout(0) == [(0.0, 1), (1.0, 1)]   # 失败时保留空槽
+
+
+def test_slot_layout_variants():
+    """fill 补满空槽；merge 把单条合并成加粗一条。"""
+    assert slot_layout(1, layout="fill") == [(0.0, 1), (1.0, 1)]
+    assert slot_layout(1, layout="merge") == [(0.0, 2)]
+    assert slot_layout(2, layout="merge") == [(0.0, 1), (1.0, 1)]
+    assert slot_layout(0, layout="merge") == [(0.0, 1), (1.0, 1)]
 
 
 def test_qwen_group_uses_monthly_pct():

@@ -178,6 +178,14 @@ def test_qwen_default_off_and_secret_registered():
     assert ("qwen", "access_key_secret") in cc.SECRET_FIELDS
 
 
+def test_norm_handle_layout():
+    assert cc.DEFAULT_CONFIG["handle_layout"] == "center"
+    assert cc.norm_handle_layout(None) == "center"
+    assert cc.norm_handle_layout("fill") == "fill"
+    assert cc.norm_handle_layout("MERGE") == "merge"
+    assert cc.norm_handle_layout("rows") == "center"   # 未知值退回默认
+
+
 def test_zhipu_panel_show_defaults():
     """MCP 每月额度默认隐藏；三项历史用量默认保持显示。"""
     show = cc.zhipu_panel_show({"zhipu": {}})
@@ -200,7 +208,7 @@ def test_zhipu_panel_show_tolerates_bad_cfg():
 
 
 def test_version_pin():
-    assert cc.APP_VERSION == "3.4.5"
+    assert cc.APP_VERSION == "3.4.6"
     assert cc.SECRET_FIELDS == (("zhipu", "api_key"),
                                 ("volcano", "secret_access_key"),
                                 ("deepseek", "api_key"),
