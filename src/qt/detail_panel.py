@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from core.burn_predict import fmt_reset_info, predict_text
 from core.config import _to_bool, _to_int
 from core.providers_deepseek import balance_spent, fmt_balance_text
-from core.providers_qwen import credits_text
+from core.providers_qwen import plan_text
 
 from .theme import C_ACCENT_D, C_ACCENT_Q, C_ACCENT_V, C_ACCENT_Z
 
@@ -283,10 +283,12 @@ def layout_blocks(data, errors, cfg, hist, k):
         if qd.get("ok"):
             stale = bool(qd.get("stale"))
             for plan in qd.get("plans") or []:
+                # 只展示本月已用百分比与重置日期；重置已写进 used 文案，
+                # 这里不再传 reset，避免面板重复拼接倒计时与绝对时间
                 blocks.append({
-                    "t": "win", "label": plan.get("label") or "Token Plan",
-                    "pct": plan.get("pct"), "reset": plan.get("reset"),
-                    "used": credits_text(plan, stale),
+                    "t": "win", "label": plan.get("label") or "本月额度",
+                    "pct": plan.get("pct"), "reset": None,
+                    "used": plan_text(plan, stale),
                     "h": win_h})
         else:
             blocks.append({"t": "err", "h": line_h + int(4 * k),

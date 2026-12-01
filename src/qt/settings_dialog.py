@@ -832,8 +832,8 @@ class SettingsDialog(QDialog):
         card = self._card(
             lay, "千问 Token Plan（阿里云百炼）", C_ACCENT_Q,
             switch=self.q_en_sw,
-            desc="查询 Token Plan 席位与剩余 Credits；需阿里云 AccessKey "
-                 "签名，默认关闭")
+            desc="查询 Token Plan 本月已用百分比；需阿里云 AccessKey 签名，"
+                 "且必须是订阅所属主账号（子账号读不到），默认关闭")
         self.q_ak_edit = self._field(
             card, "AccessKey ID", self.q_ak0,
             hint="RAM 控制台 → 访问密钥；需具备 Token Plan 查询权限")

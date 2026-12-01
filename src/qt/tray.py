@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from core.config import APP_NAME
 from core.providers_deepseek import fmt_balance_text
-from core.providers_qwen import credits_text as qwen_credits_text
+from core.providers_qwen import plan_text as qwen_plan_text
 
 from . import detail_panel as dp
 from .theme import THEME_LABELS, norm_theme_mode
@@ -199,7 +199,7 @@ class TrayIcon(QSystemTrayIcon):
             for p in (qd.get("plans") or []):
                 tip += "\n千问 %s %s" % (
                     p.get("label") or "Token Plan",
-                    qwen_credits_text(p, bool(qd.get("stale"))))
+                    qwen_plan_text(p, bool(qd.get("stale"))))
         elif w.errors.get("qwen"):
             tip += "\n千问：" + w.errors["qwen"][:30]
         if w.last_ok_time:
