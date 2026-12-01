@@ -10,7 +10,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 
 from core.burn_predict import fmt_reset_info, predict_text
-from core.config import _to_bool, _to_int
+from core.config import _to_bool, _to_int, norm_provider_order
+from core.panel_order import drop_line_y
 from core.providers_deepseek import balance_spent, fmt_balance_text
 from core.providers_qwen import plan_text
 
@@ -139,18 +140,25 @@ def layout_blocks(data, errors, cfg, hist, k):
     win_h = label_h + bar_h + int(3 * k) + line_h + int(9 * k)
 
     blocks = [{"t": "head", "h": max(20, int(24 * k)) + int(6 * k)}]
-    z_on = cfg.get("zhipu", {}).get("enabled", True)
-    v_on = cfg.get("volcano", {}).get("enabled", True)
-    d_on = cfg.get("deepseek", {}).get("enabled", False)
-    q_on = cfg.get("qwen", {}).get("enabled", False)
 
-    def prov(name, accent, level):
-        blocks.append({"t": "prov", "name": name, "accent": accent,
-                       "level": (level or "").upper(), "h": max(20, int(24 * k))})
 
-    if z_on:
+
+
+    def prov(key, name, accent, level):
+        blocks.append({"t": "prov", "key": key, "name": name,
+                       "accent": accent, "level": (level or "").upper(),
+                       "h": max(20, int(24 * k))})
+
+    enabled = {
+        "zhipu": bool(cfg.get("zhipu", {}).get("enabled", True)),
+        "volcano": bool(cfg.get("volcano", {}).get("enabled", True)),
+        "deepseek": bool(cfg.get("deepseek", {}).get("enabled", False)),
+        "qwen": bool(cfg.get("qwen", {}).get("enabled", False)),
+    }
+
+    def _add_zhipu():
         zd = data.get("zhipu") or {}
-        prov("智谱 Coding Plan", C_ACCENT_Z, zd.get("level"))
+        prov("zhipu", "智谱 Coding Plan", C_ACCENT_Z, zd.get("level"))
         if zd.get("ok"):
             wins = zd.get("windows") or []
             if not wins:   # 旧结构数据兜底
@@ -193,9 +201,9 @@ def layout_blocks(data, errors, cfg, hist, k):
                            "text": "⚠ " + (errors.get("zhipu")
                                             or "暂无数据，右键 → 立即刷新")})
 
-    if v_on:
+    def _add_volcano():
         vd = data.get("volcano") or {}
-        prov("火山 Agent Plan", C_ACCENT_V, vd.get("level"))
+        prov("volcano", "火山 Agent Plan", C_ACCENT_V, vd.get("level"))
         if vd.get("ok"):
             for nm, used, quota, reset in (vd.get("windows") or [])[:3]:
                 pct = safe_ratio_pct(used, quota)
@@ -214,9 +222,9 @@ def layout_blocks(data, errors, cfg, hist, k):
                            "text": "⚠ " + (errors.get("volcano")
                                             or "暂无数据，右键 → 立即刷新")})
 
-    if d_on:
+    def _add_deepseek():
         dd = data.get("deepseek") or {}
-        prov("DeepSeek 平台", C_ACCENT_D, "")
+        prov("deepseek", "DeepSeek 平台", C_ACCENT_D, "")
         if dd.get("ok"):
             stat_h = line_h + int(6 * k)
             stale = bool(dd.get("stale"))
@@ -277,9 +285,9 @@ def layout_blocks(data, errors, cfg, hist, k):
                            "text": "⚠ " + (errors.get("deepseek")
                                             or "暂无数据，右键 → 立即刷新")})
 
-    if q_on:
+    def _add_qwen():
         qd = data.get("qwen") or {}
-        prov("千问 Token Plan", C_ACCENT_Q, "")
+        prov("qwen", "千问 Token Plan", C_ACCENT_Q, "")
         if qd.get("ok"):
             stale = bool(qd.get("stale"))
             for plan in qd.get("plans") or []:
@@ -295,7 +303,14 @@ def layout_blocks(data, errors, cfg, hist, k):
                            "text": "⚠ " + (errors.get("qwen")
                                             or "暂无数据，右键 → 立即刷新")})
 
-    if not z_on and not v_on and not d_on and not q_on:
+    builders = {"zhipu": _add_zhipu, "volcano": _add_volcano,
+                "deepseek": _add_deepseek, "qwen": _add_qwen}
+    # 按用户拖拽保存的顺序渲染；未启用的供应商不占行，但顺序里保留槽位
+    for key in norm_provider_order(cfg.get("provider_order")):
+        if enabled[key]:
+            builders[key]()
+
+    if not any(enabled.values()):
         blocks.append({"t": "err", "h": line_h + int(6 * k),
                        "text": "所有供应商均已停用（右键 → 设置）"})
 
@@ -356,9 +371,13 @@ def _rrect(p, x0, y0, x1, y1, r, fill=None, outline=None, width=1):
 
 
 def paint_detail(p, w, h, blocks, pad, t, cfg, fonts, radius, status_right,
-                 updating, last_ok_time, k, app_version, font_family):
+                 updating, last_ok_time, k, app_version, font_family,
+                 drag=None):
     """完整详情面板（主窗口 / 贴边悬停展开共用）：
-    各窗口额度、重置时间、用量明细。"""
+    各窗口额度、重置时间、用量明细。
+
+    drag 为拖动排序状态 {"key": 被拖供应商, "target": 插入下标}：被拖
+    标题行加底色，目标位置画一条插入提示线。"""
     p.setRenderHint(QPainter.Antialiasing, True)
     _rrect(p, 2, 2, w - 2, h - 2, radius, fill=t["card"], outline=t["line"])
     bar_h = max(4, int(5 * k))
@@ -384,6 +403,11 @@ def paint_detail(p, w, h, blocks, pad, t, cfg, fonts, radius, status_right,
                            QPointF(w - pad, y + int(5 * k)))
                 y += int(13 * k)
             cy = y + b["h"] / 2.0
+            if drag and drag.get("key") == b.get("key"):
+                # 被拖起的标题行加一层品牌色底，明确「正拿着这一家」
+                _rrect(p, pad - int(5 * k), y + int(2 * k),
+                       w - pad + int(5 * k), y + b["h"] - int(2 * k),
+                       int(6 * k), fill=tag_bg(t, b["accent"]))
             dot_r = max(2, int(2.5 * k))
             p.setPen(Qt.NoPen)
             p.setBrush(_qcolor(b["accent"]))
@@ -462,6 +486,16 @@ def paint_detail(p, w, h, blocks, pad, t, cfg, fonts, radius, status_right,
                        "每 %d 分钟自动刷新 · 右键可立即刷新" % rm,
                        f_small, t["dim"])
             _draw_text(p, w - pad, cy, "v" + app_version, f_small, t["dim"], "r")
+
+    # 拖动排序的插入位置提示线（画在最上层，确保不被后续块遮住）
+    if drag:
+        ly = drop_line_y(blocks, pad, k, drag.get("key"),
+                         drag.get("target", 0))
+        if ly is not None:
+            pen = QPen(_qcolor(C_ACCENT_Z), max(2.0, 2 * k))
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(pad, ly), QPointF(w - pad, ly))
 
 
 def handle_geometry(win_w, win_h, side, thick, margin):

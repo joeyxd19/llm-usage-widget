@@ -15,7 +15,7 @@ import sys
 from .secure_store import decrypt_secret, encrypt_secret, is_encrypted
 
 APP_NAME = "额度悬浮窗"
-APP_VERSION = "3.4.2"
+APP_VERSION = "3.4.3"
 CONFIG_NAME = "config.json"
 HISTORY_NAME = "history.jsonl"   # 本地用量历史（每次刷新一条快照，烧速预测用）
 HISTORY_KEEP_DAYS = 14           # 历史保留天数
@@ -65,6 +65,10 @@ DEFAULT_CONFIG = {
     "dock_hint_shown": False,  # 首次贴边收起的「把手在哪」提示已展示过
     "settings_topmost": False,  # 设置窗口置顶（默认关：普通窗口层级，可被其它窗口遮挡）
 }
+
+# 供应商键（详情面板顺序、启用状态等都以此为准）
+PROVIDERS = ("zhipu", "volcano", "deepseek", "qwen")
+DEFAULT_CONFIG["provider_order"] = list(PROVIDERS)
 
 SCALE_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3]
 SCALE_LABELS = {
@@ -214,7 +218,50 @@ def load_config():
                 "dock_len", "dock_hint_shown", "settings_topmost"):
         if key in user:
             cfg[key] = user[key]
+    # 面板顺序容错：老配置没有该键 → 默认顺序；脏值/缺项就地补齐，
+    # 未启用的供应商也保留槽位（重新启用时回到原位置，而不是跳到末尾）
+    cfg["provider_order"] = norm_provider_order(user.get("provider_order"))
     return _decode_secrets(cfg)
+
+
+def norm_provider_order(value):
+    """把配置里的供应商顺序收敛成「全部供应商各一次」的列表。
+
+    - 只保留已知供应商键，去重并保持给定次序；
+    - 缺失的（老配置/新增供应商）按 DEFAULT 顺序补在末尾。"""
+    order = []
+    if isinstance(value, (list, tuple)):
+        for key in value:
+            name = str(key or "").strip().lower()
+            if name in PROVIDERS and name not in order:
+                order.append(name)
+    for name in PROVIDERS:
+        if name not in order:
+            order.append(name)
+    return order
+
+
+def reorder_providers(order, visible, key, target):
+    """拖动排序：只调整可见供应商的相对次序，未启用/隐藏项保留原槽位。
+
+    order 为完整顺序（含未启用项）；visible 为当前面板上实际渲染的
+    供应商顺序；key 被拖到 visible 中的 target 位置（0..len-1）。"""
+    full = norm_provider_order(order)
+    shown = []
+    for name in visible or []:
+        name = str(name or "").strip().lower()
+        if name in full and name not in shown:
+            shown.append(name)
+    if key not in shown:
+        return full
+    shown.remove(key)
+    idx = max(0, min(len(shown), int(target)))
+    shown.insert(idx, key)
+    slots = [i for i, k in enumerate(full) if k in shown]
+    result = list(full)
+    for slot, name in zip(slots, shown):
+        result[slot] = name
+    return result
 
 
 def save_config_patch(patch):

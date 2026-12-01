@@ -28,8 +28,11 @@ from core import notify as core_notify
 from core.burn_predict import (HIST_KEY_MAP, append_history, load_history,
                                norm_epoch)
 from core.config import APP_NAME, APP_VERSION, _to_bool, _to_int, deep_merge, \
-    is_placeholder, load_config, save_config_patch
+    is_placeholder, load_config, norm_provider_order, reorder_providers, \
+    save_config_patch
 from core.refresh_status import FAIL_REMIND_STREAK, FailStreak, stale_suffix
+
+from core import panel_order as po
 
 from . import detail_panel as dp
 from . import win32
@@ -154,6 +157,7 @@ class UsageWidget(QWidget):
         self._placed = False
         self._drag_offset = None
         self._moved = False
+        self._prov_drag = None   # 详情面板内拖动供应商排序的状态
         # ---- 历史与通知 ----
         # 烧速预测与 DeepSeek 消耗推算共用本地历史快照
         self._hist = (load_history(8 * 86400)
@@ -312,7 +316,7 @@ class UsageWidget(QWidget):
                             | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground, True)  # 真圆角
         self._restore_alpha()
-        self.setMouseTracking(False)
+        self.setMouseTracking(True)   # 悬停供应商标题时切换抓手光标
 
     def _screen(self):
         try:
@@ -361,7 +365,8 @@ class UsageWidget(QWidget):
         w, h, blocks, pad = self._detail_layout()
         self.cur_w, self.cur_h = w, h
         self.resize(w, h)
-        self.setCursor(Qt.ArrowCursor)
+        if self._prov_drag is None:
+            self.setCursor(Qt.ArrowCursor)
         if not self._placed:
             x, y0 = self._clamp_start_pos()
             self.move(x, y0)
@@ -376,7 +381,7 @@ class UsageWidget(QWidget):
             dp.paint_detail(p, w, h, blocks, pad, self.t, self.cfg,
                             self.fonts, self.radius, self._status_right(),
                             self.updating, self.last_ok_time, self.k,
-                            APP_VERSION, self.font_family)
+                            APP_VERSION, self.font_family, drag=self._prov_drag)
 
     def _paint_dock_handle(self, p):
         """收起把手（v2 经典样式）：细长胶囊内嵌各供应商微型进度条，
@@ -500,6 +505,48 @@ class UsageWidget(QWidget):
 
     # ---------------- 拖动 ----------------
 
+    def _detail_spans(self):
+        _w, _h, blocks, pad = self._detail_layout()
+        return blocks, pad
+
+    def _begin_provider_drag(self, y):
+        """按在供应商标题行上 → 开始面板内排序（不移动窗口）。"""
+        blocks, pad = self._detail_spans()
+        spans = po.provider_header_spans(blocks, pad, self.k)
+        if len(spans) < 2:        # 只有一家时排序没有意义
+            return False
+        key = po.provider_at(blocks, pad, self.k, y)
+        if key is None:
+            return False
+        keys = [s[0] for s in spans]
+        self._prov_drag = {"key": key, "target": keys.index(key)}
+        self.setCursor(Qt.ClosedHandCursor)
+        return True
+
+    def _update_hover_cursor(self, y):
+        """悬停在供应商标题行时显示抓手，其余区域保持箭头。"""
+        if self.dock_state == "docked":
+            return
+        blocks, pad = self._detail_spans()
+        over = (len(po.provider_header_spans(blocks, pad, self.k)) >= 2
+                and po.provider_at(blocks, pad, self.k, y) is not None)
+        self.setCursor(Qt.OpenHandCursor if over else Qt.ArrowCursor)
+
+    def _commit_provider_drag(self):
+        """松手即生效：把新顺序写回配置并重绘（失败/未启用的槽位不动）。"""
+        drag = self._prov_drag
+        self._prov_drag = None
+        self.setCursor(Qt.ArrowCursor)
+        blocks, pad = self._detail_spans()
+        visible = [s[0] for s in po.provider_header_spans(blocks, pad, self.k)]
+        order = norm_provider_order(self.cfg.get("provider_order"))
+        new_order = reorder_providers(order, visible, drag["key"],
+                                      drag["target"])
+        if new_order != order:
+            self.cfg["provider_order"] = new_order
+            save_config_patch({"provider_order": new_order})
+        self.redraw()
+
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
@@ -511,6 +558,8 @@ class UsageWidget(QWidget):
         snap_pos = None
         if self.dock_state == "docked":
             snap_pos = self._snap_to_expanded()
+        elif self._begin_provider_drag(e.position().y()):
+            return
         gp = e.globalPosition().toPoint()
         if snap_pos is not None:
             wx, wy = snap_pos
@@ -522,7 +571,19 @@ class UsageWidget(QWidget):
         self._drag_pending = None
 
     def mouseMoveEvent(self, e):
-        if not self._drag_offset or not (e.buttons() & Qt.LeftButton):
+        # ---- 详情面板内拖动供应商排序 ----
+        if self._prov_drag is not None and (e.buttons() & Qt.LeftButton):
+            blocks, pad = self._detail_spans()
+            target = po.drop_index(blocks, pad, self.k,
+                                   e.position().y(), self._prov_drag["key"])
+            if target != self._prov_drag["target"]:
+                self._prov_drag["target"] = target
+                self.redraw()   # 只重画插入提示线
+            return
+        if not self._drag_offset:
+            self._update_hover_cursor(e.position().y())
+            return
+        if not (e.buttons() & Qt.LeftButton):
             return
         gp = e.globalPosition().toPoint()
         x = gp.x() - self._drag_offset[0]
@@ -543,6 +604,9 @@ class UsageWidget(QWidget):
 
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton:
+            return
+        if self._prov_drag is not None:
+            self._commit_provider_drag()
             return
         frm = None
         if self._drag_pending:
@@ -1139,7 +1203,7 @@ class UsageWidget(QWidget):
 
     def leaveEvent(self, _ev):
         # 拖动进行中（按下左键有隐式抓取，快速拖动会触发 Leave）不收回
-        if self._drag_offset is not None:
+        if self._drag_offset is not None or self._prov_drag is not None:
             return
         self._hover_timer.stop()   # 没到 200ms 就离开：取消这次展开
         if self.dock_state == "docked" and not self._animating:
