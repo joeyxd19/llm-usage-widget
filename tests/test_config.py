@@ -179,7 +179,7 @@ def test_qwen_default_off_and_secret_registered():
 
 
 def test_version_pin():
-    assert cc.APP_VERSION == "3.4.0"
+    assert cc.APP_VERSION == "3.4.1"
     assert cc.SECRET_FIELDS == (("zhipu", "api_key"),
                                 ("volcano", "secret_access_key"),
                                 ("deepseek", "api_key"),

@@ -17,10 +17,13 @@ TotalSeats / AssignedSeats / SeatCredits / SeatRemainingCredits。
 import datetime
 import hashlib
 import hmac
+import json
+import os
+import time
 import urllib.parse
 import uuid
 
-from .config import APP_VERSION, is_placeholder
+from .config import APP_VERSION, data_dir, is_placeholder
 from .http_client import http_json
 
 ENDPOINT = "https://modelstudio.cn-beijing.aliyuncs.com"
@@ -32,6 +35,9 @@ EMPTY_SHA256 = ("e3b0c44298fc1c149afbf4c8996fb924"
 
 # specType → 展示名（官方口径：standard 标准 / pro 高级 / max 尊享）
 SEAT_LABELS = {"standard": "标准席位", "pro": "高级席位", "max": "尊享席位"}
+
+# 解析失败时写 error.log 的结构摘要上限（超过则轮转为 .1）
+_LOG_MAX = 1024 * 1024
 
 
 def _encode(value):
@@ -106,6 +112,96 @@ def _error_message(body):
     return ""
 
 
+def _pick(mapping, name):
+    """按官方字段名取值，容忍首字母小写/全小写的大小写差异。
+
+    官方示例均为 PascalCase（Data / Items / SeatType）；这里只做机械的
+    大小写兼容，不改变字段语义。返回 (值, 命中的键名)；未命中为 (None, None)。"""
+    if not isinstance(mapping, dict):
+        return None, None
+    for key in (name, name[:1].lower() + name[1:], name.lower()):
+        if key in mapping:
+            return mapping[key], key
+    return None, None
+
+
+def _is_false(value):
+    """Success 可能是 bool 或字符串（"false"/"0"）。"""
+    if value is False:
+        return True
+    return isinstance(value, str) and value.strip().lower() in ("false", "0")
+
+
+def _describe(mapping):
+    """只描述键名与类型（不写值），用于 error.log 结构诊断。"""
+    if not isinstance(mapping, dict):
+        return "非对象(%s)" % type(mapping).__name__
+    parts = ["%s:%s" % (k, type(v).__name__) for k, v in mapping.items()]
+    txt = ", ".join(parts)
+    return txt[:300] + ("…" if len(txt) > 300 else "")
+
+
+def _server_ids(body):
+    """Code / Message / RequestId 的一句话摘要（不含任何凭证）。"""
+    if not isinstance(body, dict):
+        return ""
+    parts = []
+    for name in ("Code", "Message", "RequestId", "HttpStatusCode"):
+        value, _key = _pick(body, name)
+        if value is None or value == "":
+            continue
+        parts.append("%s=%s" % (name, " ".join(str(value).split())[:80]))
+    return "；".join(parts)
+
+
+def _log_parse_failure(code, body, reason):
+    """把脱敏后的响应结构写进 error.log：只记键名/类型/长度。
+
+    绝不写入 AccessKey、Secret、Authorization 或任何请求头；响应正文
+    只记类型与长度，不记内容。"""
+    try:
+        path = os.path.join(data_dir(), "error.log")
+        try:
+            if os.path.getsize(path) > _LOG_MAX:
+                os.replace(path, path + ".1")
+        except OSError:
+            pass
+        lines = ["[%s] qwen Token Plan 解析失败：%s（HTTP %s）"
+                 % (time.strftime("%Y-%m-%d %H:%M:%S"), reason, code)]
+        lines.append("  顶层类型：%s；顶层键：%s"
+                     % (type(body).__name__, _describe(body)))
+        if isinstance(body, dict):
+            ids = _server_ids(body)
+            if ids:
+                lines.append("  服务端标识：%s" % ids)
+            data, data_key = _pick(body, "Data")
+            lines.append("  Data 键名：%s；类型：%s"
+                         % (data_key or "缺失", type(data).__name__))
+            if isinstance(data, dict):
+                lines.append("  Data 下键：%s" % _describe(data))
+                items, items_key = _pick(data, "Items")
+                lines.append("  Items 键名：%s；类型：%s"
+                             % (items_key or "缺失", type(items).__name__))
+                if isinstance(items, list):
+                    lines.append("  Items 长度：%d" % len(items))
+                    if items and isinstance(items[0], dict):
+                        lines.append("  item[0] 键：%s" % _describe(items[0]))
+        else:
+            lines.append("  响应长度：%d" % len(str(body)))
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
+
+
+def _structure_error(reason, code, body):
+    """记录结构诊断，并返回带 Code/Message/RequestId 的可读错误。"""
+    _log_parse_failure(code, body, reason)
+    ids = _server_ids(body)
+    txt = "响应结构异常（%s%s）" % (reason, "；" + ids if ids else "")
+    return txt[:120]
+
+
 def fetch_token_plan(qcfg, now=None):
     """查询 Token Plan 席位与剩余 Credits（cfg dict 进、result dict 出）。
 
@@ -164,42 +260,69 @@ def fetch_token_plan(qcfg, now=None):
         result["error"] = "HTTP %s %s" % (code, msg or "查询失败")
         return result
 
+    # 传输层兜底：个别网关会在 JSON 前带 BOM 或返回二次编码的字符串，
+    # 先尝试还原为对象；仍不是对象时按结构异常处理并记录结构。
+    if isinstance(body, str):
+        try:
+            body = json.loads(body.lstrip("\ufeff").strip())
+        except Exception:
+            pass
     if not isinstance(body, dict):
-        result["error"] = "响应结构异常"
+        result["error"] = _structure_error("响应不是 JSON 对象", code, body)
         return result
-    if body.get("Success") is False:
+    success, _key = _pick(body, "Success")
+    if _is_false(success):
         msg = _error_message(body)
         result["error"] = msg or "账号未开通 Token Plan"
         return result
-    data = body.get("Data")
+    data, data_key = _pick(body, "Data")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data.lstrip("\ufeff").strip())
+        except Exception:
+            pass
     if not isinstance(data, dict):
-        result["error"] = "响应结构异常"
+        if data is None and data_key:
+            reason = "Data 为 null"
+        elif not data_key:
+            reason = "缺少 Data"
+        else:
+            reason = "Data 类型为 %s" % type(data).__name__
+        result["error"] = _structure_error(reason, code, body)
         return result
-    items = data.get("Items")
+    items, items_key = _pick(data, "Items")
+    if items is None:
+        result["error"] = _structure_error(
+            "Items 为 null" if items_key else "缺少 Items", code, body)
+        return result
     if not isinstance(items, list):
-        result["error"] = "响应结构异常"
+        result["error"] = _structure_error(
+            "Items 类型为 %s" % type(items).__name__, code, body)
         return result
 
     for item in items:
         if not isinstance(item, dict):
             continue
-        credits = _num(item.get("SeatCredits"))
-        remaining = _num(item.get("SeatRemainingCredits"))
+        credits = _num(_pick(item, "SeatCredits")[0])
+        remaining = _num(_pick(item, "SeatRemainingCredits")[0])
         if credits is None and remaining is None:
             continue
-        seat_type = str(item.get("SeatType") or "").strip()
+        seat_type = str(_pick(item, "SeatType")[0] or "").strip()
         result["plans"].append({
             "seat_type": seat_type,
             "label": SEAT_LABELS.get(seat_type, seat_type or "Token Plan"),
-            "total_seats": _int(item.get("TotalSeats")),
-            "assigned_seats": _int(item.get("AssignedSeats")),
+            "total_seats": _int(_pick(item, "TotalSeats")[0]),
+            "assigned_seats": _int(_pick(item, "AssignedSeats")[0]),
             "credits": credits,
             "remaining": remaining,
             "pct": _used_pct(credits, remaining),
-            "reset": _int(item.get("SeatRefreshTime")) or None,
+            "reset": _int(_pick(item, "SeatRefreshTime")[0]) or None,
         })
     if not result["plans"]:
-        result["error"] = "未找到 Token Plan 订阅（账号可能未开通）"
+        _log_parse_failure(code, body, "Items 中没有可用的 Credits 字段")
+        ids = _server_ids(body)
+        result["error"] = ("未找到 Token Plan 订阅（账号可能未开通）"
+                           + ("；" + ids if ids else ""))[:120]
         return result
     result["ok"] = True
     return result

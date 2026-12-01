@@ -12,7 +12,10 @@ https://docs.agent.bailian.aliyun.com/zh/api/token-plan/get-subscription-stats
 - 未配置 AccessKey 时不发请求
 """
 
+import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -104,6 +107,16 @@ class TestSignature(unittest.TestCase):
 
 
 class TestFetchTokenPlan(unittest.TestCase):
+
+    def setUp(self):
+        # 解析失败会写 error.log：指到临时目录，避免污染源码目录
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        patcher = mock.patch.object(qw, "data_dir",
+                                    return_value=self._tmp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.log_path = os.path.join(self._tmp.name, "error.log")
 
     def test_success_single_seat(self):
         with mock.patch.object(qw, "http_json",
@@ -212,17 +225,81 @@ class TestFetchTokenPlan(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertEqual(r["error"], "账号未开通 Token Plan")
 
-    def test_non_dict_body(self):
+    def test_camel_case_keys_accepted(self):
+        """字段大小写与官方 PascalCase 不一致时机械兼容（只改大小写）。"""
+        body = {"success": True, "data": {"items": [{
+            "seatType": "standard", "seatCredits": 100,
+            "seatRemainingCredits": 40, "seatRefreshTime": 1790920800000,
+            "totalSeats": 2, "assignedSeats": 1}]}}
+        with mock.patch.object(qw, "http_json", return_value=(200, body)):
+            r = qw.fetch_token_plan(make_cfg())
+        self.assertTrue(r["ok"])
+        p = r["plans"][0]
+        self.assertEqual(p["remaining"], 40.0)
+        self.assertEqual(p["pct"], 60.0)
+        self.assertEqual(p["reset"], 1790920800000)
+
+    def test_bom_json_string_recovered(self):
+        with mock.patch.object(qw, "http_json", return_value=(
+                200, "\ufeff" + json.dumps(SAMPLE))):
+            r = qw.fetch_token_plan(make_cfg())
+        self.assertTrue(r["ok"])
+
+    def test_non_dict_body_logs_shape(self):
         with mock.patch.object(qw, "http_json",
                                return_value=(200, "<html>oops</html>")):
             r = qw.fetch_token_plan(make_cfg())
-        self.assertEqual(r["error"], "响应结构异常")
+        self.assertIn("响应结构异常", r["error"])
+        self.assertIn("响应不是 JSON 对象", r["error"])
+        with open(self.log_path, encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("顶层类型：str", log)
+        # 不记录正文内容，只记长度
+        self.assertIn("响应长度", log)
+        self.assertNotIn("oops", log)
 
-    def test_missing_data(self):
-        with mock.patch.object(qw, "http_json",
-                               return_value=(200, {"Success": True})):
+    def test_missing_data_reports_ids_and_logs(self):
+        body = {"Success": True, "Code": "200", "Message": "successful",
+                "RequestId": "REQ-123"}
+        with mock.patch.object(qw, "http_json", return_value=(200, body)):
             r = qw.fetch_token_plan(make_cfg())
-        self.assertEqual(r["error"], "响应结构异常")
+        self.assertIn("响应结构异常", r["error"])
+        self.assertIn("缺少 Data", r["error"])
+        self.assertIn("RequestId=REQ-123", r["error"])
+        with open(self.log_path, encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("顶层键", log)
+        self.assertIn("Data 键名：缺失", log)
+        self.assertIn("RequestId=REQ-123", log)
+
+    def test_data_null(self):
+        body = {"Success": True, "Code": "200", "RequestId": "REQ-9",
+                "Data": None}
+        with mock.patch.object(qw, "http_json", return_value=(200, body)):
+            r = qw.fetch_token_plan(make_cfg())
+        self.assertIn("Data 为 null", r["error"])
+        self.assertIn("RequestId=REQ-9", r["error"])
+        with open(self.log_path, encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("类型：NoneType", log)
+
+    def test_items_null(self):
+        body = {"Success": True, "Data": {"Items": None}}
+        with mock.patch.object(qw, "http_json", return_value=(200, body)):
+            r = qw.fetch_token_plan(make_cfg())
+        self.assertIn("Items 为 null", r["error"])
+        with open(self.log_path, encoding="utf-8") as f:
+            self.assertIn("Items 键名：Items；类型：NoneType", f.read())
+
+    def test_log_never_contains_credentials(self):
+        body = {"Success": True, "Data": {}}
+        with mock.patch.object(qw, "http_json", return_value=(200, body)):
+            qw.fetch_token_plan(make_cfg())
+        with open(self.log_path, encoding="utf-8") as f:
+            log = f.read()
+        self.assertNotIn(AK, log)
+        self.assertNotIn(SK, log)
+        self.assertNotIn("Authorization", log)
 
     def test_empty_items(self):
         with mock.patch.object(qw, "http_json", return_value=(
