@@ -10,10 +10,12 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 
 from core.burn_predict import fmt_reset_info, predict_text
-from core.config import _to_bool, _to_int, norm_provider_order
+from core.colors import ensure_contrast
+from core.config import (DEFAULT_BAR_COLORS, _to_bool, _to_int,
+                         norm_provider_order)
 from core.panel_order import drop_line_y
 from core.providers_deepseek import balance_spent, fmt_balance_text
-from core.providers_qwen import plan_text
+from core.providers_qwen import fmt_pct, plan_text
 
 from .theme import C_ACCENT_D, C_ACCENT_Q, C_ACCENT_V, C_ACCENT_Z
 
@@ -166,7 +168,7 @@ def layout_blocks(data, errors, cfg, hist, k):
                         ("本周", zd.get("weekly"), None)]
             for nm, pct, rst in wins[:2]:
                 pct = safe_pct(pct)   # 接口字段无类型保证
-                blk = {"t": "win",
+                blk = {"t": "win", "prov": "zhipu",
                        "label": "5 小时窗口" if nm == "5小时" else "本周额度",
                        "pct": pct, "reset": rst, "used": "",
                        "h": win_h}
@@ -178,7 +180,7 @@ def layout_blocks(data, errors, cfg, hist, k):
             mcp = zd.get("mcp")
             if mcp:
                 blocks.append({
-                    "t": "win", "label": "MCP 每月额度",
+                    "t": "win", "prov": "zhipu", "label": "MCP 每月额度",
                     "pct": safe_pct(mcp.get("percent")),
                     "reset": mcp.get("reset_ms"),
                     "used": "已用 %s / %s" % (
@@ -207,7 +209,8 @@ def layout_blocks(data, errors, cfg, hist, k):
         if vd.get("ok"):
             for nm, used, quota, reset in (vd.get("windows") or [])[:3]:
                 pct = safe_ratio_pct(used, quota)
-                blk = {"t": "win", "label": str(nm) + "额度",
+                blk = {"t": "win", "prov": "volcano",
+                       "label": str(nm) + "额度",
                        "pct": pct, "reset": reset,
                        "used": "已用 %s / %s" % (
                            fmt_num(used), fmt_num(quota)),
@@ -292,10 +295,14 @@ def layout_blocks(data, errors, cfg, hist, k):
             stale = bool(qd.get("stale"))
             for plan in qd.get("plans") or []:
                 # 只展示本月已用百分比与重置日期；重置已写进 used 文案，
-                # 这里不再传 reset，避免面板重复拼接倒计时与绝对时间
+                # 这里不再传 reset，避免面板重复拼接倒计时与绝对时间。
+                # 进度条与另外三家共用 win 块：同高度/圆角/底槽，填充用
+                # 千问品牌橙；用量极小时右侧仍显示两位小数，避免看着像 0%。
                 blocks.append({
                     "t": "win", "label": plan.get("label") or "本月额度",
                     "pct": plan.get("pct"), "reset": None,
+                    "pct_text": fmt_pct(plan.get("pct")),
+                    "prov": "qwen", "stale": stale,
                     "used": plan_text(plan, stale),
                     "h": win_h})
         else:
@@ -427,16 +434,29 @@ def paint_detail(p, w, h, blocks, pad, t, cfg, fonts, radius, status_right,
             cy = y + label_h / 2.0
             _draw_text(p, pad, cy, b["label"], f_text, t["dim"])
             pct = b["pct"]
-            pct_txt = "%d%%" % round(float(pct)) if pct is not None else "—"
+            pct_txt = b.get("pct_text") or (
+                "%d%%" % round(float(pct)) if pct is not None else "—")
+            # 非实时（退避/失败保留旧值）：文字与填充都转灰，绝不归零。
+            # 填充色优先用该供应商的自定义色（按当前主题卡片底色做
+            # 最小对比度保护，纯白/纯黑也不会消失），未配置则按预警档位。
+            stale = bool(b.get("stale"))
+            prov_key = b.get("prov") or ""
+            raw_c = ((cfg.get("bar_colors") or {}).get(prov_key)
+                     or DEFAULT_BAR_COLORS.get(prov_key))
+            bar_c = (ensure_contrast(raw_c, t["card"]) if raw_c
+                     else color_for(t, cfg, pct))
             _draw_text(p, w - pad, cy, pct_txt, f_pct,
-                       color_for(t, cfg, pct), "r")
+                       t["dim"] if stale else color_for(t, cfg, pct), "r")
             y += label_h
             # 进度条
             _rrect(p, pad, y, w - pad, y + bar_h, bar_h / 2.0,
                    fill=t["track"], outline=t["track"])
             if pct is not None and float(pct) > 0:
-                fw = (w - 2 * pad) * min(100.0, float(pct)) / 100.0
-                cc = color_for(t, cfg, pct)
+                # 用量极小时给一个圆头最小宽度（约等于条高），
+                # 否则 0.4% 只有 1px，看上去像没有进度条
+                fw = max(float(bar_h),
+                         (w - 2 * pad) * min(100.0, float(pct)) / 100.0)
+                cc = t["dim"] if stale else bar_c
                 _rrect(p, pad, y, pad + fw, y + bar_h, bar_h / 2.0,
                        fill=cc, outline=cc)
             y += bar_h + int(3 * k)

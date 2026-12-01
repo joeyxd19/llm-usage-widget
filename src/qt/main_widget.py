@@ -1364,8 +1364,17 @@ class UsageWidget(QWidget):
             (self.enable_autostart, self.disable_autostart),
             skin=self.theme_eff,
             on_update=self._manual_update_check,
-            on_close=lambda: setattr(self, "_settings_open", None))
+            on_close=lambda: setattr(self, "_settings_open", None),
+            on_preview=self.preview_settings)
         self._settings_open.show()
+
+    def preview_settings(self, patch):
+        """设置窗里的即时生效项（如进度条颜色）：落盘+合并内存+重绘。
+
+        不走 apply_settings 的全量流程，避免选个颜色就触发一次网络刷新。"""
+        save_config_patch(patch)
+        deep_merge(self.cfg, patch)
+        self.redraw()
 
     def apply_settings(self, patch):
         save_config_patch(patch)             # 增量写盘

@@ -14,13 +14,15 @@ import json
 from PySide6.QtCore import QSize, Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox,
-                               QDialog, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QScrollArea, QSpinBox,
-                               QStackedWidget, QToolButton, QVBoxLayout,
-                               QWidget)
+                               QColorDialog, QDialog, QFrame, QHBoxLayout,
+                               QLabel, QLineEdit, QPushButton, QScrollArea,
+                               QSpinBox, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
-from core.config import (APP_NAME, APP_VERSION, SCALE_SHORT, SCALE_STEPS,
-                         _to_bool, _to_int, config_path, data_dir)
+from core.colors import text_on
+from core.config import (APP_NAME, APP_VERSION, DEFAULT_BAR_COLORS,
+                         SCALE_SHORT, SCALE_STEPS, _to_bool, _to_int,
+                         config_path, data_dir, norm_bar_colors)
 
 from .theme import (C_ACCENT_D, C_ACCENT_Q, C_ACCENT_V, C_ACCENT_Z, C_GREEN,
                     C_RED, C_YELLOW, THEME_LABELS, norm_theme_mode)
@@ -272,12 +274,13 @@ class SettingsDialog(QDialog):
     on_close   窗口关闭回调（调用方清引用）"""
 
     def __init__(self, parent, cfg, on_apply, on_autostart, skin="dark",
-                 on_update=None, on_close=None):
+                 on_update=None, on_close=None, on_preview=None):
         super().__init__(parent)
         self.on_apply = on_apply
         self.on_autostart = on_autostart
         self.on_update = on_update
         self.on_close = on_close
+        self.on_preview = on_preview   # 颜色等即时生效项（不触发刷新）
         self._closed = False
         self._skin = dict(SKINS["light" if skin == "light" else "dark"])
         self.setWindowTitle("设置 - " + APP_NAME)
@@ -382,6 +385,7 @@ class SettingsDialog(QDialog):
         self.q_en = bool(qcfg.get("enabled", False))
         self.q_ak0 = str(qcfg.get("access_key_id", ""))
         self.q_sk0 = str(qcfg.get("access_key_secret", ""))
+        self.bar_colors = norm_bar_colors(cfg.get("bar_colors"))
         self.theme0 = norm_theme_mode(cfg.get("theme", "system"))
         try:
             scale_now = float(cfg.get("ui_scale", 1.0))
@@ -671,6 +675,48 @@ class SettingsDialog(QDialog):
         card.layout().addLayout(wrap)
         return entry
 
+    def _color_picker(self, card, key):
+        """进度条颜色行：色块按钮（点击选色） + 恢复默认。
+
+        选完立即回调 on_preview 落盘并重绘详情面板，不用重启；
+        与卡片底色太接近时绘制阶段会自动提亮/压暗，不会消失。"""
+        right = self._row(card, "进度条颜色",
+                          "点击色块选颜色，立即生效；与背景太接近会自动校正")
+        btn = QPushButton(card)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setFixedSize(96, 26)
+        self._paint_swatch(btn, self.bar_colors[key])
+        btn.clicked.connect(
+            lambda _c=False, k=key, b=btn: self._pick_color(k, b))
+        right.addWidget(btn)
+        reset = QPushButton("默认", card)
+        reset.setCursor(Qt.PointingHandCursor)
+        reset.clicked.connect(
+            lambda _c=False, k=key, b=btn: self._set_color(
+                k, b, DEFAULT_BAR_COLORS[k]))
+        right.addWidget(reset)
+        right.addStretch(1)
+
+    def _paint_swatch(self, btn, color):
+        btn.setText(str(color).upper())
+        btn.setStyleSheet(
+            "QPushButton { background: %s; color: %s;"
+            " border: 1px solid %s; border-radius: 6px; font-weight: 600; }"
+            % (color, text_on(color), self._skin["card_line"]))
+
+    def _pick_color(self, key, btn):
+        color = QColorDialog.getColor(
+            QColor(self.bar_colors.get(key) or DEFAULT_BAR_COLORS[key]),
+            self, "选择进度条颜色")
+        if color.isValid():
+            self._set_color(key, btn, color.name().lower())
+
+    def _set_color(self, key, btn, color):
+        self.bar_colors[key] = color
+        self._paint_swatch(btn, color)
+        if self.on_preview:
+            self.on_preview({"bar_colors": {key: color}})
+
     def _checks(self, card, items, title=None):
         """复选框行（智谱近 N 天用量开关）。"""
         self._divider(card)
@@ -794,6 +840,7 @@ class SettingsDialog(QDialog):
                             ("近 15 天", self.z_15d_cb),
                             ("近 7 天", self.z_7d_cb)),
                      title="详情面板历史用量")
+        self._color_picker(card, "zhipu")
 
         self.v_en_sw = Switch(s)
         self.v_en_sw.setChecked(self.v_en)
@@ -808,6 +855,7 @@ class SettingsDialog(QDialog):
         self.v_region_edit = self._field(card, "地域", self.v_region0,
                                          mono=False,
                                          hint="一般保持 cn-beijing")
+        self._color_picker(card, "volcano")
 
         self.d_en_sw = Switch(s)
         self.d_en_sw.setChecked(self.d_en)
@@ -826,6 +874,7 @@ class SettingsDialog(QDialog):
             "可能随时变更或对部分账户不可用（失败自动回退推算）")
         right.addWidget(self.d_exp_sw)
         right.addStretch(1)
+        self._color_picker(card, "deepseek")
 
         self.q_en_sw = Switch(s)
         self.q_en_sw.setChecked(self.q_en)
@@ -840,6 +889,7 @@ class SettingsDialog(QDialog):
         self.q_sk_edit = self._field(
             card, "AccessKey Secret", self.q_sk0, secret=True,
             hint="账号级 AccessKey Secret，不是百炼的模型 API Key")
+        self._color_picker(card, "qwen")
 
         note = QLabel("密钥只保存在本机 config.json（Windows 下经 DPAPI 加密），"
                       "不经过任何第三方服务器；"
@@ -1164,6 +1214,7 @@ class SettingsDialog(QDialog):
                 "access_key_id": q_ak,
                 "access_key_secret": q_sk,
             },
+            "bar_colors": norm_bar_colors(self.bar_colors),
             "theme": theme,
             "settings_topmost": bool(self.s_top_switch.isChecked()),
             "edge_dock": bool(self.edge_switch.isChecked()),

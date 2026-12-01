@@ -15,7 +15,7 @@ import sys
 from .secure_store import decrypt_secret, encrypt_secret, is_encrypted
 
 APP_NAME = "额度悬浮窗"
-APP_VERSION = "3.4.3"
+APP_VERSION = "3.4.4"
 CONFIG_NAME = "config.json"
 HISTORY_NAME = "history.jsonl"   # 本地用量历史（每次刷新一条快照，烧速预测用）
 HISTORY_KEEP_DAYS = 14           # 历史保留天数
@@ -69,6 +69,15 @@ DEFAULT_CONFIG = {
 # 供应商键（详情面板顺序、启用状态等都以此为准）
 PROVIDERS = ("zhipu", "volcano", "deepseek", "qwen")
 DEFAULT_CONFIG["provider_order"] = list(PROVIDERS)
+
+# 各供应商进度条的默认填充色（品牌色）；用户可在设置里逐家覆盖
+DEFAULT_BAR_COLORS = {
+    "zhipu": "#7aa2ff",
+    "volcano": "#ff7a90",
+    "deepseek": "#4d6bfe",
+    "qwen": "#ff8a4c",
+}
+DEFAULT_CONFIG["bar_colors"] = dict(DEFAULT_BAR_COLORS)
 
 SCALE_STEPS = [0.75, 0.9, 1.0, 1.15, 1.3]
 SCALE_LABELS = {
@@ -221,7 +230,27 @@ def load_config():
     # 面板顺序容错：老配置没有该键 → 默认顺序；脏值/缺项就地补齐，
     # 未启用的供应商也保留槽位（重新启用时回到原位置，而不是跳到末尾）
     cfg["provider_order"] = norm_provider_order(user.get("provider_order"))
+    cfg["bar_colors"] = norm_bar_colors(user.get("bar_colors"))
     return _decode_secrets(cfg)
+
+
+def _norm_hex_color(value, default):
+    """把配置里的颜色收敛成 #rrggbb；非法/空值退回默认色。"""
+    text = str(value or "").strip()
+    if len(text) == 7 and text.startswith("#"):
+        try:
+            int(text[1:], 16)
+            return text.lower()
+        except ValueError:
+            pass
+    return default
+
+
+def norm_bar_colors(value):
+    """补齐每家供应商的进度条颜色；只接受 #rrggbb，脏值退回品牌默认色。"""
+    src = value if isinstance(value, dict) else {}
+    return {key: _norm_hex_color(src.get(key), DEFAULT_BAR_COLORS[key])
+            for key in PROVIDERS}
 
 
 def norm_provider_order(value):
