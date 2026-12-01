@@ -15,7 +15,7 @@ import sys
 from .secure_store import decrypt_secret, encrypt_secret, is_encrypted
 
 APP_NAME = "额度悬浮窗"
-APP_VERSION = "3.4.4"
+APP_VERSION = "3.4.5"
 CONFIG_NAME = "config.json"
 HISTORY_NAME = "history.jsonl"   # 本地用量历史（每次刷新一条快照，烧速预测用）
 HISTORY_KEEP_DAYS = 14           # 历史保留天数
@@ -28,6 +28,7 @@ DEFAULT_CONFIG = {
         "show_30d": True,        # 详情面板显示近 30 天 token 用量
         "show_15d": True,        # 详情面板显示近 15 天 token 用量
         "show_7d": True,         # 详情面板显示近 7 天 token 用量
+        "show_mcp": False,       # 详情面板显示 MCP 每月额度（默认关闭，设置里可开）
     },
     "volcano": {
         "enabled": True,
@@ -251,6 +252,23 @@ def norm_bar_colors(value):
     src = value if isinstance(value, dict) else {}
     return {key: _norm_hex_color(src.get(key), DEFAULT_BAR_COLORS[key])
             for key in PROVIDERS}
+
+
+def zhipu_panel_show(cfg):
+    """智谱详情面板各可选区块的显示开关。
+
+    历史用量三项默认显示（保持旧行为）；MCP 每月额度默认隐藏，
+    用户可在设置 → 供应商与账号 → 智谱卡片里开启。
+    返回的键与 zhipu 数据里的字段名一致，便于直接按数据键过滤。"""
+    zcfg = (cfg or {}).get("zhipu")
+    if not isinstance(zcfg, dict):
+        zcfg = {}
+    return {
+        "mcp": _to_bool(zcfg.get("show_mcp"), False),
+        "thirty_day": _to_bool(zcfg.get("show_30d"), True),
+        "fifteen_day": _to_bool(zcfg.get("show_15d"), True),
+        "seven_day": _to_bool(zcfg.get("show_7d"), True),
+    }
 
 
 def norm_provider_order(value):

@@ -178,8 +178,29 @@ def test_qwen_default_off_and_secret_registered():
     assert ("qwen", "access_key_secret") in cc.SECRET_FIELDS
 
 
+def test_zhipu_panel_show_defaults():
+    """MCP 每月额度默认隐藏；三项历史用量默认保持显示。"""
+    show = cc.zhipu_panel_show({"zhipu": {}})
+    assert show == {"mcp": False, "thirty_day": True,
+                    "fifteen_day": True, "seven_day": True}
+
+
+def test_zhipu_panel_show_respects_toggles():
+    show = cc.zhipu_panel_show({"zhipu": {
+        "show_mcp": True, "show_7d": False, "show_15d": "0"}})
+    assert show["mcp"] is True
+    assert show["seven_day"] is False
+    assert show["fifteen_day"] is False
+    assert show["thirty_day"] is True
+
+
+def test_zhipu_panel_show_tolerates_bad_cfg():
+    assert cc.zhipu_panel_show(None)["mcp"] is False
+    assert cc.zhipu_panel_show({"zhipu": "x"})["seven_day"] is True
+
+
 def test_version_pin():
-    assert cc.APP_VERSION == "3.4.4"
+    assert cc.APP_VERSION == "3.4.5"
     assert cc.SECRET_FIELDS == (("zhipu", "api_key"),
                                 ("volcano", "secret_access_key"),
                                 ("deepseek", "api_key"),

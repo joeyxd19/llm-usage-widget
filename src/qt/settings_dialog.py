@@ -373,6 +373,7 @@ class SettingsDialog(QDialog):
         self.z_30d = bool(zcfg.get("show_30d", True))
         self.z_15d = bool(zcfg.get("show_15d", True))
         self.z_7d = bool(zcfg.get("show_7d", True))
+        self.z_mcp = bool(zcfg.get("show_mcp", False))
         self.v_en = bool(vcfg.get("enabled", True))
         self.v_ak0 = str(vcfg.get("access_key_id", ""))
         self.v_sk0 = str(vcfg.get("secret_access_key", ""))
@@ -840,6 +841,10 @@ class SettingsDialog(QDialog):
                             ("近 15 天", self.z_15d_cb),
                             ("近 7 天", self.z_7d_cb)),
                      title="详情面板历史用量")
+        self.z_mcp_cb = QCheckBox("MCP 每月额度")
+        self.z_mcp_cb.setChecked(self.z_mcp)
+        self._checks(card, (("MCP 每月额度", self.z_mcp_cb),),
+                     title="详情面板其他区块")
         self._color_picker(card, "zhipu")
 
         self.v_en_sw = Switch(s)
@@ -1197,6 +1202,7 @@ class SettingsDialog(QDialog):
                 "show_30d": bool(self.z_30d_cb.isChecked()),
                 "show_15d": bool(self.z_15d_cb.isChecked()),
                 "show_7d": bool(self.z_7d_cb.isChecked()),
+                "show_mcp": bool(self.z_mcp_cb.isChecked()),
             },
             "volcano": {
                 "enabled": bool(self.v_en_sw.isChecked()),

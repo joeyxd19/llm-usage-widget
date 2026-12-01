@@ -12,7 +12,8 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from core.burn_predict import fmt_reset_info, predict_text
 from core.colors import ensure_contrast
 from core.config import (DEFAULT_BAR_COLORS, _to_bool, _to_int,
-                         norm_provider_order)
+                         norm_provider_order, zhipu_panel_show)
+from core.panel_groups import handle_groups
 from core.panel_order import drop_line_y
 from core.providers_deepseek import balance_spent, fmt_balance_text
 from core.providers_qwen import fmt_pct, plan_text
@@ -76,27 +77,20 @@ def fmt_tokens(n):
 # 数据聚合
 # --------------------------------------------------------------------------
 
+_HANDLE_META = {
+    "zhipu": ("智谱", C_ACCENT_Z),
+    "volcano": ("火山", C_ACCENT_V),
+    "qwen": ("千问", C_ACCENT_Q),
+}
+
+
 def progress_groups(data, cfg):
-    """返回 [(供应商名, 品牌色, [(进度名, 百分比), ...]), ...]，只含已启用的。"""
-    groups = []
-    if cfg.get("zhipu", {}).get("enabled", True):
-        zd = data.get("zhipu")
-        if zd and zd.get("ok"):
-            groups.append(("智谱", C_ACCENT_Z,
-                           [("5小时", zd.get("five_hour")),
-                            ("本周", zd.get("weekly"))]))
-        else:
-            groups.append(("智谱", C_ACCENT_Z, []))
-    if cfg.get("volcano", {}).get("enabled", True):
-        vd = data.get("volcano")
-        if vd and vd.get("ok"):
-            wins = (vd.get("windows") or [])[:2]
-            groups.append(("火山", C_ACCENT_V, [
-                (nm, safe_ratio_pct(u, q))
-                for nm, u, q, _ in wins]))
-        else:
-            groups.append(("火山", C_ACCENT_V, []))
-    return groups
+    """返回 [(供应商名, 品牌色, [(进度名, 百分比), ...]), ...]，只含已启用的。
+
+    数据聚合在 core/panel_groups（纯函数、可离线测试），这里只补展示名
+    与品牌色。"""
+    return [(_HANDLE_META[key][0], _HANDLE_META[key][1], bars)
+            for key, bars in handle_groups(data, cfg)]
 
 
 def color_for(t, cfg, percent):
@@ -177,8 +171,9 @@ def layout_blocks(data, errors, cfg, hist, k):
                     blk["pred"], blk["pred_c"] = pred
                     blk["h"] += line_h
                 blocks.append(blk)
+            show = zhipu_panel_show(cfg)
             mcp = zd.get("mcp")
-            if mcp:
+            if mcp and show["mcp"]:
                 blocks.append({
                     "t": "win", "prov": "zhipu", "label": "MCP 每月额度",
                     "pct": safe_pct(mcp.get("percent")),
@@ -192,7 +187,7 @@ def layout_blocks(data, errors, cfg, hist, k):
                              ("近 15 天用量", "fifteen_day"),
                              ("近 7 天用量", "seven_day")):
                 td = zd.get(key)
-                if td:
+                if td and show.get(key, True):
                     blocks.append({"t": "stat", "label": lbl,
                                    "text": "%s tokens · %s 次" % (
                                        fmt_tokens(td.get("tokens", 0)),
