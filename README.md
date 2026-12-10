@@ -146,9 +146,6 @@ llm-usage-widget/
 │       ├── notify.py       # 系统通知
 │       ├── autostart.py    # 开机自启 VBS
 │       └── updater.py      # 应用内自动更新（校验和 + 备份回滚）
-├── legacy/                 # v2 tkinter 旧版（停更保留，勿用于新部署，不参与 CI 编译与打包）
-│   ├── usage_widget.pyw    # v2 旧版入口
-│   └── updater.py          # v2 自动更新器（v3 已由 src/core/updater.py 取代）
 ├── tests/                  # 纯逻辑单测（pytest，不依赖 Qt）
 ├── docs/
 │   ├── 使用说明.md          # 完整使用说明与常见问题
