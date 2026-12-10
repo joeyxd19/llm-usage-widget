@@ -327,6 +327,11 @@ def save_config_patch(patch):
     增量保存：先读磁盘最新内容（用户可能刚手动编辑过），合并 patch 后写回。
     从根本上避免"运行中的旧内存配置覆盖用户刚填的密钥"。
     密钥字段在写盘前加密（明文自动迁移为 DPAPI 密文；占位符保持原样）。
+
+    原子写入（v3.4.7 起）：先写同目录临时文件并 fsync，再 os.replace 一步
+    替换目标；替换前把旧文件备份为 config.json.bak（单代）。进程在写入中途
+    崩溃只会留下 .tmp 残片，config.json 保持上一个完整版本——DPAPI 密文
+    绑机不可恢复，截断即丢密钥。读取路径不关心 .tmp/.bak，残留不影响加载。
     """
     base = _load_file_config()
     if not base:
@@ -334,12 +339,31 @@ def save_config_patch(patch):
     disk_raw = json.loads(json.dumps(base))   # 保存前的磁盘值（密钥仍是密文）
     _deep_merge(base, patch)
     _encode_secrets(base, disk_raw)
+    path = config_path()
+    tmp = path + ".tmp"
     try:
-        with open(config_path(), "w", encoding="utf-8") as f:
-            json.dump(base, f, ensure_ascii=False, indent=2)
+        text = json.dumps(base, ensure_ascii=False, indent=2)
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        # 覆盖前备份旧文件（单代）；备份失败不阻塞保存
+        try:
+            if os.path.isfile(path):
+                shutil.copyfile(path, path + ".bak")
+        except Exception:
+            pass
+        os.replace(tmp, path)
         return True
     except Exception:
         return False
+    finally:
+        # 成功时 .tmp 已被 replace 消耗；失败时清掉半成品，避免目录堆积
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
 
 
 def is_placeholder(value):

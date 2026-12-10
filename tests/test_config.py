@@ -5,6 +5,7 @@
 decrypt 打进 core.config 命名空间），保证 Linux CI 可跑。"""
 
 import json
+import os
 
 import pytest
 
@@ -176,6 +177,66 @@ def test_qwen_default_off_and_secret_registered():
     """新增供应商必须默认关闭，且 Secret 纳入 DPAPI 加密字段。"""
     assert cc.DEFAULT_CONFIG["qwen"]["enabled"] is False
     assert ("qwen", "access_key_secret") in cc.SECRET_FIELDS
+
+
+# ---------------- 原子写入：崩溃不得截断 config.json ----------------
+
+def test_save_config_patch_bak_before_overwrite(monkeypatch, tmp_path):
+    """覆盖前把旧文件备份为 config.json.bak（单代），新内容正常落盘。"""
+    _install_fake_crypto(monkeypatch)
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(json.dumps({"refresh_minutes": 5}), encoding="utf-8")
+    monkeypatch.setattr(cc, "config_path", lambda: str(cfg_file))
+
+    assert cc.save_config_patch({"refresh_minutes": 9}) is True
+    assert json.loads(cfg_file.read_text(encoding="utf-8"))["refresh_minutes"] == 9
+    bak = tmp_path / "config.json.bak"
+    assert bak.is_file()
+    assert json.loads(bak.read_text(encoding="utf-8"))["refresh_minutes"] == 5
+
+    # 单代：第二次保存后备份变成上一版（9），不会堆积多代
+    assert cc.save_config_patch({"refresh_minutes": 11}) is True
+    assert json.loads(bak.read_text(encoding="utf-8"))["refresh_minutes"] == 9
+
+
+def test_save_config_patch_replace_failure_keeps_config(monkeypatch, tmp_path):
+    """崩溃点设在 os.replace 之前：返回 False，config.json 保持旧完整版，
+    半成品 .tmp 被清理，密钥密文不丢。"""
+    _install_fake_crypto(monkeypatch)
+    cfg_file = tmp_path / "config.json"
+    old = {"refresh_minutes": 5, "zhipu": {"api_key": "dpapi:[sk-old]"}}
+    cfg_file.write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setattr(cc, "config_path", lambda: str(cfg_file))
+
+    real_replace = os.replace
+
+    def _crash(*_a, **_k):
+        raise RuntimeError("simulated crash")
+
+    monkeypatch.setattr(cc.os, "replace", _crash)
+    try:
+        assert cc.save_config_patch({"zhipu": {"api_key": "sk-new"}}) is False
+    finally:
+        monkeypatch.setattr(cc.os, "replace", real_replace)
+    assert json.loads(cfg_file.read_text(encoding="utf-8")) == old
+    assert not (tmp_path / "config.json.tmp").exists()
+
+
+def test_save_config_patch_survives_leftover_tmp(monkeypatch, tmp_path):
+    """真实崩溃会留下无人清理的 .tmp 残片：下次加载与保存都不受影响，
+    保存成功后残片被同名的临时写入消耗掉。"""
+    _install_fake_crypto(monkeypatch)
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(json.dumps({"refresh_minutes": 5}), encoding="utf-8")
+    monkeypatch.setattr(cc, "config_path", lambda: str(cfg_file))
+    junk = tmp_path / "config.json.tmp"
+    junk.write_text('{"refresh_m', encoding="utf-8")   # 半截 JSON
+
+    cfg = cc.load_config()                             # 加载不看 .tmp
+    assert cfg["refresh_minutes"] == 5
+    assert cc.save_config_patch({"refresh_minutes": 7}) is True
+    assert json.loads(cfg_file.read_text(encoding="utf-8"))["refresh_minutes"] == 7
+    assert not junk.exists()
 
 
 def test_norm_handle_layout():

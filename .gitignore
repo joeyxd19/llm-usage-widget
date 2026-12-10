@@ -8,6 +8,8 @@ __pycache__/
 
 # 含密钥的配置不入库
 config.json
+config.json.bak
+config.json.tmp
 
 # 本地用量历史
 history.jsonl
