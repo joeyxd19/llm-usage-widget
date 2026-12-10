@@ -7,8 +7,6 @@ decrypt 打进 core.config 命名空间），保证 Linux CI 可跑。"""
 import json
 import os
 
-import pytest
-
 import core.config as cc
 
 

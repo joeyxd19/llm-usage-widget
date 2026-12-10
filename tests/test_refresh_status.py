@@ -9,7 +9,6 @@
 
 import sys
 import unittest
-import urllib.error
 from datetime import datetime, timedelta
 from pathlib import Path
 

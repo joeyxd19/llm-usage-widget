@@ -1,0 +1,11 @@
+# Ruff CI 门禁配置（ci.yml 只跑 `ruff check --select E,F,W`）。
+# 刻意不启用风格类规则（import 排序、命名、文档串等），避免对存量代码
+# 的海量噪音；这里只记录为存量代码让步的豁免及原因。
+line-length = 120   # 中文注释与 PowerShell/模板行天然偏长，默认 88 误伤
+
+[lint.per-file-ignores]
+# 供应商 API 解析代码按约定不动（超长 URL 拼接行、历史遗留变量名 l）
+"src/core/providers_*.py" = ["E501", "E741"]
+# updater.py 的 manifest_block f-string 无占位符但必须保留 f：
+# {{ }} 是内嵌 PowerShell 花括号的转义，去掉 f 模板内容会变
+"src/core/updater.py" = ["F541"]

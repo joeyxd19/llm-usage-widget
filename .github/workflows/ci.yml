@@ -21,11 +21,14 @@ jobs:
           python-version: "3.12"
 
       - name: 安装依赖
-        run: pip install PySide6-Essentials pytest
+        run: pip install PySide6-Essentials pytest ruff
+
+      - name: Ruff 静态检查
+        # 只查真问题（E 语法/风格错误、F 未定义名与死代码、W 空白），
+        # 存量豁免见 ruff.toml；不跑 import 排序等风格规则避免海量噪音
+        run: ruff check --select E,F,W src scripts tests
 
       - name: 语法编译检查
-        # 只检查 src 与 scripts：legacy/ 是 v2 死代码存档（git mv 保留历史），
-        # 不在运行与打包路径上，刻意不纳入编译检查
         run: python -m compileall src scripts -q
 
       - name: 单元测试

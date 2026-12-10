@@ -1,0 +1,8 @@
+# 依赖机器人：每周检查 Python 依赖（requirements.txt 所在根目录）
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

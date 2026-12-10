@@ -551,7 +551,6 @@ class Updater:
         )
         manifest = _ps_escape(manifest_path) if manifest_path else ""
         exe_name = "llm-usage-widget.exe"
-        new_exe = _ps_escape(os.path.join(app_dir, exe_name))
         vbs_path = _ps_escape(self._autostart_vbs_path())
         error_log = _ps_escape(
             os.path.join(tempfile.gettempdir(), "llm-usage-widget-update-error.log")
@@ -599,6 +598,8 @@ class Updater:
     Get-ChildItem -Path $appDir -Filter 'llm-usage-widget_v*.exe' | Remove-Item -Force
 """
         else:
+            # 该 f-string 无占位符但必须保留 f：{{ }} 是内嵌 PowerShell
+            # 花括号的转义，去掉 f 模板内容会变（ruff.toml 已豁免 F541）
             manifest_block = f"""
     $oldInternal = Join-Path $appDir '_internal'
     $newInternal = Join-Path $newDir '_internal'

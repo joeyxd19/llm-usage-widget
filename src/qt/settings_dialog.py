@@ -12,7 +12,7 @@
 import json
 
 from PySide6.QtCore import QSize, Qt, QRectF
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox,
                                QColorDialog, QDialog, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QPushButton, QScrollArea,

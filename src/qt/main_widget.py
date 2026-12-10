@@ -25,8 +25,7 @@ from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
 
 from core import diag_log as diag
 from core import notify as core_notify
-from core.burn_predict import (HIST_KEY_MAP, append_history, load_history,
-                               norm_epoch)
+from core.burn_predict import HIST_KEY_MAP, append_history, load_history
 from core.config import APP_NAME, APP_VERSION, _to_bool, _to_int, deep_merge, \
     is_placeholder, load_config, norm_provider_order, reorder_providers, \
     save_config_patch
@@ -1423,7 +1422,7 @@ class UsageWidget(QWidget):
 
     def _setup_updater(self):
         from core.updater import Updater
-        from .update_ui import UpdateBubble, UpdateProgressDialog, UpdaterBridge
+        from .update_ui import UpdateProgressDialog, UpdaterBridge
 
         self._update_bridge = UpdaterBridge()
         self.updater = Updater(
