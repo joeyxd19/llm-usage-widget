@@ -8,16 +8,15 @@
 - 收起态为细长胶囊把手，内嵌各供应商微型进度条（v2 经典样式）：
   悬停 200ms 防误触展开、微放大（Property 动画）、可拖去四边换边
 - 拖动、边缘检测、位置记忆与越界复位、深浅主题（自动=跟随系统深浅色）
-- 刷新链：工作线程并行拉取两家供应商，信号回主线程应用
+- 刷新链：见 qt/refresh_controller.py（定时器→工作线程并行拉取→信号桥回主线程），
+  结果应用（数据/通知/历史/重绘）仍在本窗口 _apply_refresh
 - 阈值/烧速系统通知（core.notify）、本地历史（core.burn_predict）
 
 尺寸公式与 v2 一致，坐标一律用 Qt 逻辑像素（DPI 原生缩放，
 用户缩放 ui_scale 直接作为像素系数 k，不再乘 DPI/96）。"""
 
 import datetime
-import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, QPoint, QPropertyAnimation, QTimer, Qt, Signal
 from PySide6.QtCore import Property, QEasingCurve, QParallelAnimationGroup
@@ -37,6 +36,7 @@ from core import panel_order as po
 
 from . import detail_panel as dp
 from . import win32
+from .refresh_controller import RefreshController
 from .theme import FONT_FAMILY_CANDIDATES, THEME_LABELS, THEMES, norm_theme_mode
 
 
@@ -135,13 +135,6 @@ def default_visible_pos(k=1.0):
     return 120, 120
 
 
-class _RefreshBridge(QObject):
-    """工作线程 → 主线程的结果桥（跨线程信号自动排队）。"""
-
-    # zhipu, volcano, deepseek, qwen, 配置快照
-    done = Signal(object, object, object, object, object)
-
-
 class UsageWidget(QWidget):
 
     def __init__(self, pos_reset=False):
@@ -206,9 +199,6 @@ class UsageWidget(QWidget):
         self._detail_timer = QTimer(self)       # 面板停留期间倒计时刷新
         self._detail_timer.setSingleShot(True)
         self._detail_timer.timeout.connect(self._detail_tick_cb)
-        self._refresh_timer = QTimer(self)      # 自动刷新链
-        self._refresh_timer.setSingleShot(True)
-        self._refresh_timer.timeout.connect(self.refresh_async)
         self._screen_recover_timer = QTimer(self)   # 显示器拔插后的复位抖动缓冲
         self._screen_recover_timer.setSingleShot(True)
         self._screen_recover_timer.timeout.connect(self._recover_window_pos)
@@ -234,8 +224,7 @@ class UsageWidget(QWidget):
 
         self._metrics()
         self._pick_fonts()
-        self._bridge = _RefreshBridge()
-        self._bridge.done.connect(self._apply_refresh)
+        self._refresh = RefreshController(self)
         self._setup_updater()
         self._build_window()
         self._build_menu()
@@ -1563,7 +1552,7 @@ class UsageWidget(QWidget):
         self._handle_fx_reset()
         self._stop_breathing()
         self._stop_anim()
-        self._refresh_timer.stop()
+        self._refresh.stop()
         self._drag_timer.stop()
         try:
             if self._hwnd_cache:
@@ -1583,60 +1572,11 @@ class UsageWidget(QWidget):
         from PySide6.QtWidgets import QApplication
         QApplication.quit()
 
-    # ---------------- 数据刷新 ----------------
+    # ---------------- 数据刷新（链体在 qt/refresh_controller.py） ----------------
 
     def refresh_async(self):
-        if self.updating:
-            return
-        self._refresh_timer.stop()
-        self.updating = True
-        self.status_text = "更新中…"
-        self.redraw()
-        threading.Thread(target=self._refresh_worker, daemon=True).start()
-
-    def _refresh_worker(self):
-        # 每次刷新前重读磁盘配置：手动编辑 config.json 保存后，
-        # 右键「立即刷新」即可生效，无需重启程序。
-        # 注意：worker 线程只读快照，不写 self.cfg（UI 线程在用），
-        # 合并动作挪到主线程 _apply_refresh 里做
-        try:
-            snap = load_config()
-        except Exception:
-            diag.err("main_widget", "刷新前重读配置失败，本轮按空配置跑")
-            snap = {}
-        zcfg = dict(snap.get("zhipu", {}) or {})
-        vcfg = dict(snap.get("volcano", {}) or {})
-        dcfg = dict(snap.get("deepseek", {}) or {})
-        qcfg = dict(snap.get("qwen", {}) or {})
-
-        def _safe(name, fn, arg):
-            def run():
-                try:
-                    return fn(arg)
-                except Exception as e:
-                    diag.err("refresh", "%s 拉取异常" % name,
-                             ctx=str(e)[:200])
-                    return {"ok": False, "error": str(e)[:80]}
-            return run
-
-        tasks = {}
-        if zcfg.get("enabled", True):
-            tasks["zhipu"] = _safe("zhipu", _fetch_zhipu, zcfg)
-        if vcfg.get("enabled", True):
-            tasks["volcano"] = _safe("volcano", _fetch_volcano, vcfg)
-        if dcfg.get("enabled", False):
-            tasks["deepseek"] = _safe("deepseek", _fetch_deepseek, dcfg)
-        if qcfg.get("enabled", False):
-            tasks["qwen"] = _safe("qwen", _fetch_qwen, qcfg)
-        out = {}
-        if tasks:
-            # 各供应商并行请求，刷新等待时间减半
-            with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
-                futs = {name: pool.submit(fn) for name, fn in tasks.items()}
-                for name, fut in futs.items():
-                    out[name] = fut.result()
-        self._bridge.done.emit(out.get("zhipu"), out.get("volcano"),
-                               out.get("deepseek"), out.get("qwen"), snap)
+        """发起一轮刷新：委托给刷新链控制器（行为与原实现一致）。"""
+        self._refresh.start()
 
     def _apply_refresh(self, zr, vr, dr, qr, snap=None):
         # 无论本轮处理是否异常，finally 里都要排下一轮刷新，
@@ -1704,7 +1644,7 @@ class UsageWidget(QWidget):
         finally:
             # 手改 config.json 的脏值也不能断掉自动刷新链，故兜底解析
             minutes = _to_int(self.cfg.get("refresh_minutes", 5), 5, lo=1, hi=1440)
-            self._refresh_timer.start(minutes * 60 * 1000)
+            self._refresh.schedule_next(minutes)
 
     def _apply_visual_changes(self):
         """配置被外部修改（手改 config.json 后刷新）时同步视觉参数。"""
@@ -1788,9 +1728,6 @@ class UsageWidget(QWidget):
             self._feedback.append(t)
 
 
-# 延迟导入供应商函数，便于单独替换/测试
-from core.providers_deepseek import fetch_deepseek as _fetch_deepseek  # noqa: E402
+# 历史指纹仍在本文件用（_record_history）；各供应商 fetch 已随刷新链
+# 搬到 qt/refresh_controller.py
 from core.providers_deepseek import key_fingerprint  # noqa: E402
-from core.providers_qwen import fetch_token_plan as _fetch_qwen  # noqa: E402
-from core.providers_volcano import fetch_volcano as _fetch_volcano  # noqa: E402
-from core.providers_zhipu import fetch_zhipu as _fetch_zhipu  # noqa: E402
