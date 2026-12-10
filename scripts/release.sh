@@ -83,8 +83,13 @@ else
             !done && /^## v/ { print "## v" ver " 待补充（" d "）"; print ""; done=1 }
             { print }' "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
     fi
-    echo "⚠ 已在版本日志插入「v$VER 待补充」占位标题——push tag 后 CI 即刻发布，"
-    echo "  正文更新说明请人工补写（可 amend 后强推 tag，或先只 push master）。"
+    if [ "$DRY" = 1 ]; then
+        echo "[dry-run] 将在版本日志插入「v$VER 待补充」占位标题——"
+        echo "[dry-run] 正文更新说明请人工补写；正式执行时 push tag 即触发发布。"
+    else
+        echo "⚠ 已在版本日志插入「v$VER 待补充」占位标题——push tag 后 CI 即刻发布，"
+        echo "  正文更新说明请人工补写（可 amend 后强推 tag，或先只 push master）。"
+    fi
 fi
 
 # ---------- 质量门 ----------
