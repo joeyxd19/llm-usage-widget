@@ -132,13 +132,15 @@ llm-usage-widget/
 ├── src/
 │   ├── qt/                 # 界面层（PySide6）
 │   │   ├── app.py          # 入口：单实例、DPI、错误日志、装配
-│   │   ├── main_widget.py  # 悬浮窗本体（拖动/贴边收起/刷新链/屏幕监听）
+│   │   ├── main_widget.py  # 悬浮窗本体（拖动/贴边收起/屏幕监听）
+│   │   ├── refresh_controller.py  # 自动刷新链（定时器/工作线程/信号桥）
 │   │   ├── detail_panel.py # 详情面板
 │   │   ├── settings_dialog.py  # 设置窗口（五页，含导出/导入配置）
 │   │   ├── tray.py         # 系统托盘
 │   │   └── ...             # theme / toast / update_ui / win32
 │   └── core/               # 业务逻辑（纯标准库，可单测）
-│       ├── config.py       # 配置读写（脏值容错、密钥加解密）
+│       ├── config.py       # 配置读写（脏值容错、原子写入、密钥加解密）
+│       ├── diag_log.py     # 统一诊断日志（标准库滚动，静默 except 落盘）
 │       ├── secure_store.py # Windows DPAPI 加密
 │       ├── http_client.py  # 直连/代理 + 指数退避重试
 │       ├── providers_zhipu.py / providers_volcano.py
@@ -152,6 +154,7 @@ llm-usage-widget/
 │   └── 版本日志.md          # 各版本变更记录
 ├── scripts/
 │   ├── setup.iss           # Inno Setup 安装包脚本
+│   ├── release.sh          # 发版：同步版本号→commit→打 vX.Y.Z tag→push（--dry-run）
 │   ├── generate_manifest.py    # 更新 manifest 生成 / --seal 封签
 │   ├── generate_delta.py   # 增量更新包生成
 │   ├── generate_winget_manifest.py  # winget 社区源 manifest 生成
