@@ -16,6 +16,8 @@ history.jsonl
 
 # 运行日志
 error.log
+diag.log
+diag.log.1
 
 # 系统杂项
 Thumbs.db

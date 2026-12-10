@@ -15,6 +15,8 @@ config.json 是明文 JSON，磁盘上的 API Key / SecretAccessKey 任何能读
 import base64
 import os
 
+from . import diag_log
+
 PREFIX = "dpapi:"
 
 # CRYPTPROTECT_UI_FORBIDDEN：加解密在无 UI 的后台线程/服务里也安全
@@ -51,9 +53,13 @@ def _dpapi(data, protect):
                 ctypes.byref(blob_in), None, None, None, None,
                 _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(blob_out))
         if not ok or not blob_out.cbData or not blob_out.pbData:
+            diag_log.err("secure_store",
+                         "DPAPI %s调用未返回数据" % ("加密" if protect else "解密"))
             return None
         return ctypes.string_at(blob_out.pbData, blob_out.cbData)
     except Exception:
+        diag_log.err("secure_store",
+                     "DPAPI %s异常" % ("加密" if protect else "解密"))
         return None
     finally:
         if blob_out.pbData:

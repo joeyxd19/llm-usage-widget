@@ -19,6 +19,7 @@ _SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
+from core import diag_log as diag                         # noqa: E402
 from core.config import APP_NAME, APP_VERSION, data_dir   # noqa: E402
 
 from qt import win32                                      # noqa: E402
@@ -70,7 +71,7 @@ def _setup_dpi_policy():
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     except Exception:
-        pass
+        diag.err("app", "DPI 小数缩放策略设置失败，按系统默认")
 
 
 def _already_running_message():
@@ -162,7 +163,7 @@ def main():
         from core.autostart import repair_autostart
         repair_autostart()
     except Exception:
-        pass
+        diag.err("app", "自启项防复发修复失败（不影响启动）")
 
     from qt.main_widget import UsageWidget
     from qt.tray import TrayIcon, make_icon
@@ -184,12 +185,12 @@ def main():
                 tray.hide()
                 tray.show()
             except Exception:
-                pass
+                diag.err("app", "托盘延迟补显失败")
         QTimer.singleShot(5000, _retry_tray)
     try:
         app.setWindowIcon(make_icon(widget.t))
     except Exception:
-        pass
+        diag.err("app", "窗口图标设置失败")
 
     rc = app.exec()
     try:

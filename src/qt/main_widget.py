@@ -24,6 +24,7 @@ from PySide6.QtCore import Property, QEasingCurve, QParallelAnimationGroup
 from PySide6.QtGui import QCursor, QFont, QFontDatabase, QPainter, QActionGroup
 from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
 
+from core import diag_log as diag
 from core import notify as core_notify
 from core.burn_predict import (HIST_KEY_MAP, append_history, load_history,
                                norm_epoch)
@@ -112,6 +113,7 @@ def pos_on_any_screen(x, y, w, h, min_visible=60):
             if ix >= min_visible and iy >= min_visible:
                 return True
     except Exception:
+        diag.err("main_widget", "屏幕可见性判定异常，按可见放行")
         return True
     return False
 
@@ -128,6 +130,7 @@ def default_visible_pos(k=1.0):
             y = ag.y() + ag.height() - h - int(16 * k)
             return max(ag.x(), x), max(ag.y(), y)
     except Exception:
+        diag.err("main_widget", "取主屏可用区失败，落回默认位置 120,120")
         pass
     return 120, 120
 
@@ -267,6 +270,7 @@ class UsageWidget(QWidget):
         try:
             families = set(QFontDatabase.families())
         except Exception:
+            diag.err("main_widget", "字体列表读取失败，走默认族")
             families = set()
         fam = None
         for f in FONT_FAMILY_CANDIDATES:
@@ -324,6 +328,7 @@ class UsageWidget(QWidget):
             if scr is not None:
                 return scr
         except Exception:
+            diag.err("main_widget", "窗口 QScreen 获取失败，用主屏兜底")
             pass
         from PySide6.QtGui import QGuiApplication
         return QGuiApplication.primaryScreen()
@@ -402,6 +407,7 @@ class UsageWidget(QWidget):
             self.menu.close()
             self.menu.deleteLater()
         except Exception:
+            diag.err("main_widget", "旧右键菜单销毁失败（重建继续）")
             pass
         t = self.t
         self.menu = QMenu(self)
@@ -474,6 +480,7 @@ class UsageWidget(QWidget):
         try:
             return int(self.winId())
         except Exception:
+            diag.err("main_widget", "winId 获取失败，hwnd 记 0")
             return 0
 
     def contextMenuEvent(self, _ev):
@@ -683,6 +690,7 @@ class UsageWidget(QWidget):
             if tray is not None:
                 tray._sync_status()
         except Exception:
+            diag.err("main_widget", "主题热切换后托盘同步失败")
             pass
 
     # ---------------- 贴边自动收起 ----------------
@@ -722,6 +730,7 @@ class UsageWidget(QWidget):
             anim.start()
             self._breath_anim = anim
         except Exception:
+            diag.err("main_widget", "呼吸光效动画创建失败，静态把手兜底")
             self._breath_anim = None
 
     def _sync_breathing(self):
@@ -738,6 +747,7 @@ class UsageWidget(QWidget):
                 self._breath_anim.stop()
                 self._breath_anim.deleteLater()
             except Exception:
+                diag.err("main_widget", "呼吸动画销毁失败")
                 pass
             self._breath_anim = None
         if restore:
@@ -773,6 +783,7 @@ class UsageWidget(QWidget):
                 self._alpha_anim.stop()
                 self._alpha_anim.deleteLater()
             except Exception:
+                diag.err("main_widget", "透明度动画销毁失败")
                 pass
             self._alpha_anim = None
         target = min(1.0, max(0.3, float(target)))
@@ -787,6 +798,7 @@ class UsageWidget(QWidget):
             anim.start()
             self._alpha_anim = anim
         except Exception:
+            diag.err("main_widget", "透明度动画创建失败，直接落目标值")
             self.setWindowOpacity(target)
             if done is not None:
                 done()
@@ -798,6 +810,7 @@ class UsageWidget(QWidget):
                 self._fx_anim.stop()
                 self._fx_anim.deleteLater()
             except Exception:
+                diag.err("main_widget", "悬停缩放动画销毁失败")
                 pass
             self._fx_anim = None
         try:
@@ -810,6 +823,7 @@ class UsageWidget(QWidget):
             self._fx_anim = anim
         except Exception:
             # 动效失败不影响功能：直接落到目标值
+            diag.err("main_widget", "悬停缩放动画创建失败，直接落目标值")
             self._fx.set_values(HOVER_SCALE if on else 1.0)
 
     def _handle_fx_reset(self):
@@ -823,6 +837,7 @@ class UsageWidget(QWidget):
                     anim.stop()
                     anim.deleteLater()
                 except Exception:
+                    diag.err("main_widget", "把手动效动画销毁失败: %s" % attr)
                     pass
                 setattr(self, attr, None)
         self._fx.set_values(1.0)
@@ -950,6 +965,7 @@ class UsageWidget(QWidget):
                 self._topmost_hwnd = self._native_hwnd()
             win32.assert_topmost(self._topmost_hwnd)
         except Exception:
+            diag.err("main_widget", "找回窗口时重新置顶失败")
             pass
         self.raise_()
         self.activateWindow()
@@ -1232,6 +1248,7 @@ class UsageWidget(QWidget):
             if x > sw - 60 or y > sh - 60 or x < 40 - w or y < 0:
                 return 120, 120
         except Exception:
+            diag.err("main_widget", "启动位置越界校验失败，按记忆位置放行")
             pass
         return x, y
 
@@ -1288,6 +1305,7 @@ class UsageWidget(QWidget):
                                      if hasattr(dlg, "_native_hwnd")
                                      else int(dlg.winId()))
         except Exception:
+            diag.err("main_widget", "设置窗重新置顶失败")
             pass
         self._topmost_timer.start(1500)
 
@@ -1307,6 +1325,7 @@ class UsageWidget(QWidget):
             app.screenAdded.connect(self._on_screen_changed)
             app.screenRemoved.connect(self._on_screen_changed)
         except Exception:
+            diag.err("main_widget", "显示器拔插监听挂接失败")
             pass
 
     def _on_screen_changed(self, _screen):
@@ -1315,6 +1334,7 @@ class UsageWidget(QWidget):
         try:
             self._screen_recover_timer.start(500)
         except Exception:
+            diag.err("main_widget", "屏幕变化复位计时启动失败")
             pass
 
     def _recover_window_pos(self):
@@ -1332,6 +1352,7 @@ class UsageWidget(QWidget):
             self._save_window_pos()
             self._toast("显示器变化，窗口已移回屏幕内")
         except Exception:
+            diag.err("main_widget", "显示器变化后窗口复位失败")
             pass
 
     def _cancel_topmost_guard(self):
@@ -1456,6 +1477,7 @@ class UsageWidget(QWidget):
                 return
             self.updater.check(silent=True)
         except Exception:
+            diag.err("main_widget", "静默检查更新启动失败")
             pass
 
     def _update_message(self, title, text):
@@ -1501,6 +1523,7 @@ class UsageWidget(QWidget):
                                  "发现新版本 %s" % info.get("tag", ""),
                                  text, QMessageBox.Yes | QMessageBox.No)
         except Exception:
+            diag.err("main_widget", "更新对话框弹出失败，退回气泡")
             self._show_bubble(info)
             return
         if ans == QMessageBox.Yes:
@@ -1518,6 +1541,7 @@ class UsageWidget(QWidget):
             self._feedback.append(bubble)
         except Exception:
             # 气泡兜底：至少用原生对话框把更新信息给出去，不能静默失败
+            diag.err("main_widget", "更新气泡创建失败，退回对话框")
             try:
                 if self._show_box(
                         QMessageBox.Icon.Information, "发现新版本",
@@ -1527,6 +1551,7 @@ class UsageWidget(QWidget):
                 else:
                     info["dismiss"]()
             except Exception:
+                diag.err("main_widget", "更新兜底对话框也失败，仅留 error.log")
                 pass
 
     # ---------------- 退出 ----------------
@@ -1544,12 +1569,14 @@ class UsageWidget(QWidget):
             if self._hwnd_cache:
                 core_notify._tray_icon_remove(self._hwnd_cache)
         except Exception:
+            diag.err("main_widget", "退出时移除通知托盘图标失败")
             pass
         try:
             tray = getattr(self, "_tray", None)
             if tray is not None:
                 tray.hide()
         except Exception:
+            diag.err("main_widget", "退出时隐藏托盘失败")
             pass
         self._save_window_pos()
         self._quitting = True
@@ -1575,29 +1602,32 @@ class UsageWidget(QWidget):
         try:
             snap = load_config()
         except Exception:
+            diag.err("main_widget", "刷新前重读配置失败，本轮按空配置跑")
             snap = {}
         zcfg = dict(snap.get("zhipu", {}) or {})
         vcfg = dict(snap.get("volcano", {}) or {})
         dcfg = dict(snap.get("deepseek", {}) or {})
         qcfg = dict(snap.get("qwen", {}) or {})
 
-        def _safe(fn, arg):
+        def _safe(name, fn, arg):
             def run():
                 try:
                     return fn(arg)
                 except Exception as e:
+                    diag.err("refresh", "%s 拉取异常" % name,
+                             ctx=str(e)[:200])
                     return {"ok": False, "error": str(e)[:80]}
             return run
 
         tasks = {}
         if zcfg.get("enabled", True):
-            tasks["zhipu"] = _safe(_fetch_zhipu, zcfg)
+            tasks["zhipu"] = _safe("zhipu", _fetch_zhipu, zcfg)
         if vcfg.get("enabled", True):
-            tasks["volcano"] = _safe(_fetch_volcano, vcfg)
+            tasks["volcano"] = _safe("volcano", _fetch_volcano, vcfg)
         if dcfg.get("enabled", False):
-            tasks["deepseek"] = _safe(_fetch_deepseek, dcfg)
+            tasks["deepseek"] = _safe("deepseek", _fetch_deepseek, dcfg)
         if qcfg.get("enabled", False):
-            tasks["qwen"] = _safe(_fetch_qwen, qcfg)
+            tasks["qwen"] = _safe("qwen", _fetch_qwen, qcfg)
         out = {}
         if tasks:
             # 各供应商并行请求，刷新等待时间减半
@@ -1686,6 +1716,7 @@ class UsageWidget(QWidget):
             self._restore_alpha()
             self._sync_breathing()   # 手改 edge_glow 后右键刷新即可生效
         except Exception:
+            diag.err("main_widget", "外部配置变更同步视觉参数失败")
             pass
 
     # ---------------- 历史记录 / 通知 ----------------

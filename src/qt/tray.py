@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from core import diag_log as diag
 from core.config import APP_NAME
 from core.providers_deepseek import fmt_balance_text
 from core.providers_qwen import plan_text as qwen_plan_text
@@ -86,7 +87,7 @@ class TrayIcon(QSystemTrayIcon):
                 self._menu.close()
                 self._menu.deleteLater()
         except Exception:
-            pass
+            diag.err("tray", "旧托盘菜单销毁失败（重建继续）")
         w = self.widget
         t = w.t
         menu = QMenu()
@@ -167,7 +168,7 @@ class TrayIcon(QSystemTrayIcon):
             try:
                 self._build_menu()
             except Exception:
-                pass
+                diag.err("tray", "主题切换后托盘菜单重建失败")
 
         pz, txt_z = self._prov_pct("zhipu")
         pv, txt_v = self._prov_pct("volcano")
@@ -209,4 +210,4 @@ class TrayIcon(QSystemTrayIcon):
             if self._act_refresh is not None:
                 self._act_refresh.setEnabled(not w.updating)
         except Exception:
-            pass
+            diag.err("tray", "刷新菜单项状态同步失败")

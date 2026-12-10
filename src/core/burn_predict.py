@@ -11,6 +11,7 @@ import json
 import os
 import time
 
+from . import diag_log
 from .config import HISTORY_NAME, HISTORY_KEEP_DAYS  # noqa: F401  (再导出，路径兼容)
 
 # 预测适用的窗口（秒）：只对短周期窗口做烧速外推才有指导意义
@@ -42,6 +43,7 @@ def append_history(record):
         with open(history_path(), "a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
     except Exception:
+        diag_log.err("burn_predict", "历史快照写入失败（丢一条记录）")
         return
     now = time.time()
     if now - _history_last_prune < 86400:
@@ -93,6 +95,7 @@ def load_history(max_age_seconds):
                     out.append(rec)
         out.sort(key=lambda r: r.get("ts", 0))
     except Exception:
+        diag_log.err("burn_predict", "历史读取失败，本轮按无历史处理")
         return []
     return out
 

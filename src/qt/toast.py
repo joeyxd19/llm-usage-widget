@@ -6,6 +6,8 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QWidget, QHBoxLayout
 
+from core import diag_log as diag
+
 
 class Toast(QWidget):
     """一次性气泡（每个 Toast 实例只显示一条消息）。"""
@@ -40,6 +42,7 @@ class Toast(QWidget):
         try:
             av = self.screen().availableGeometry()
         except Exception:
+            diag.err("toast", "气泡所在屏可用区取不到，用主屏兜底")
             from PySide6.QtGui import QGuiApplication
             av = QGuiApplication.primaryScreen().availableGeometry()
         x = (anchor_widget.x() + anchor_widget.width() // 2
@@ -75,4 +78,5 @@ def show_toast(parent, msg, theme, font_px):
         t.popup(parent)
         return t
     except Exception:
+        diag.err("toast", "气泡弹出失败：仅丢提示，不影响功能", ctx=msg[:60])
         return None

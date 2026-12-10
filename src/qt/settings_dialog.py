@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox,
                                QSpinBox, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from core import diag_log as diag
 from core.colors import text_on
 from core.config import (APP_NAME, APP_VERSION, DEFAULT_BAR_COLORS,
                          SCALE_SHORT, SCALE_STEPS, _to_bool, _to_int,
@@ -298,6 +299,7 @@ class SettingsDialog(QDialog):
         try:
             g = scr.geometry()
         except Exception:
+            diag.err("settings", "设置窗定位取屏失败，用主屏兜底")
             from PySide6.QtGui import QGuiApplication
             g = QGuiApplication.primaryScreen().geometry()
         w = min(940, int(g.width() * 0.94))
@@ -318,6 +320,7 @@ class SettingsDialog(QDialog):
         try:
             families = set(QFontDatabase.families())
         except Exception:
+            diag.err("settings", "字体列表读取失败，走默认族")
             families = set()
         cjk = None
         for f in ("Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
@@ -1052,7 +1055,7 @@ class SettingsDialog(QDialog):
         try:
             QDesktopServices.openUrl(QUrl.fromLocalFile(data_dir()))
         except Exception:
-            pass
+            diag.err("settings", "打开配置目录失败", ctx=data_dir())
 
     def _export_config(self):
         """把 config.json 原样复制到用户选的位置。
@@ -1146,7 +1149,7 @@ class SettingsDialog(QDialog):
             try:
                 cb()
             except Exception:
-                pass
+                diag.err("settings", "关闭回调执行失败")
         self.hide()
         self.deleteLater()
 

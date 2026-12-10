@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 
+from . import diag_log
 from .secure_store import decrypt_secret, encrypt_secret, is_encrypted
 
 APP_NAME = "额度悬浮窗"
@@ -210,12 +211,21 @@ def _encode_secrets(cfg, disk=None):
 
 
 def _load_file_config():
-    """只读磁盘文件里的原始配置（不合并默认值），失败返回空 dict。"""
+    """只读磁盘文件里的原始配置（不合并默认值），失败返回空 dict。
+
+    文件不存在（首启）不算异常不记日志；损坏/不可读记 diag 日志——
+    磁盘配置读不出时密钥会静默丢回占位符，必须留下排查线索。"""
     try:
         with open(config_path(), "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            diag_log.err("config", "config.json 顶层不是对象，按空配置处理")
+            return {}
+        return data
+    except FileNotFoundError:
+        return {}
     except Exception:
+        diag_log.err("config", "config.json 读取/解析失败，按空配置处理")
         return {}
 
 
@@ -356,6 +366,8 @@ def save_config_patch(patch):
         os.replace(tmp, path)
         return True
     except Exception:
+        diag_log.err("config", "config.json 保存失败（保留旧文件）",
+                     ctx=path)
         return False
     finally:
         # 成功时 .tmp 已被 replace 消耗；失败时清掉半成品，避免目录堆积

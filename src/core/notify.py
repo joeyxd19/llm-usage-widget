@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 
+from . import diag_log
 from .burn_predict import PREDICT_WINDOWS, fmt_duration, norm_epoch, predict_calc
 from .config import APP_NAME
 
@@ -100,6 +101,7 @@ def windows_notify(hwnd, title, text, warn=False):
         t.start()
         return True
     except Exception:
+        diag_log.err("notify", "托盘图标点亮失败")
         return False
 
 

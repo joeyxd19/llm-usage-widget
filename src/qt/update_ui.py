@@ -9,6 +9,8 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar,
                                QPushButton, QVBoxLayout, QWidget)
 
+from core import diag_log as diag
+
 ACCENT_FALLBACK = "#7aa2ff"
 
 
@@ -152,6 +154,7 @@ class UpdateBubble(QWidget):
         try:
             g = scr.geometry()
         except Exception:
+            diag.err("update_ui", "气泡定位取屏失败，用主屏兜底")
             from PySide6.QtGui import QGuiApplication
             g = QGuiApplication.primaryScreen().geometry()
         x = g.right() - self.width() - 16
@@ -173,7 +176,7 @@ class UpdateBubble(QWidget):
         try:
             self._info["download"]()
         except Exception:
-            pass
+            diag.err("update_ui", "下载回调启动失败")
 
     def _do_dismiss(self):
         self._acted = True
@@ -181,7 +184,7 @@ class UpdateBubble(QWidget):
         try:
             self._info["dismiss"]()
         except Exception:
-            pass
+            diag.err("update_ui", "忽略回调执行失败")
 
     def _auto_close(self):
         """超时无操作：关掉气泡并让 updater 复位 busy 状态。"""
@@ -192,7 +195,7 @@ class UpdateBubble(QWidget):
             try:
                 self._info["dismiss"]()
             except Exception:
-                pass
+                diag.err("update_ui", "超时关闭的复位回调失败")
 
 
 class QPropertyAnimationHelper:
@@ -291,6 +294,7 @@ class UpdateProgressDialog(QWidget):
         try:
             g = self.screen().geometry()
         except Exception:
+            diag.err("update_ui", "进度窗定位取屏失败，用主屏兜底")
             from PySide6.QtGui import QGuiApplication
             g = QGuiApplication.primaryScreen().geometry()
         x = g.center().x() - self.width() // 2
@@ -321,7 +325,7 @@ class UpdateProgressDialog(QWidget):
         try:
             self._updater.cancel()
         except Exception:
-            pass
+            diag.err("update_ui", "取消更新调用失败")
         self._title.setText("正在取消…")
         self._hide_soon()
 
