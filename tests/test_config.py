@@ -267,7 +267,7 @@ def test_zhipu_panel_show_tolerates_bad_cfg():
 
 
 def test_version_pin():
-    assert cc.APP_VERSION == "3.4.6"
+    assert cc.APP_VERSION == "3.4.7"
     assert cc.SECRET_FIELDS == (("zhipu", "api_key"),
                                 ("volcano", "secret_access_key"),
                                 ("deepseek", "api_key"),
